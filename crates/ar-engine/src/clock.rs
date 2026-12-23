@@ -1,27 +1,47 @@
-//! High-resolution QPC clock and incremental device clock rate estimator.
+//! High-resolution monotonic clock and incremental device clock rate estimator.
 
-use std::sync::OnceLock;
-use windows::Win32::System::Performance::{QueryPerformanceCounter, QueryPerformanceFrequency};
+#[cfg(target_os = "windows")]
+mod imp {
+    use std::sync::OnceLock;
+    use windows::Win32::System::Performance::{QueryPerformanceCounter, QueryPerformanceFrequency};
 
-static QPC_FREQ: OnceLock<f64> = OnceLock::new();
+    static QPC_FREQ: OnceLock<f64> = OnceLock::new();
 
-/// Returns monotonic QueryPerformanceCounter time in seconds.
-pub fn qpc_seconds() -> f64 {
-    let freq = *QPC_FREQ.get_or_init(|| {
-        let mut f = 0i64;
-        // SAFETY: `f` is a valid aligned pointer to `i64`.
+    pub fn qpc_seconds() -> f64 {
+        let freq = *QPC_FREQ.get_or_init(|| {
+            let mut f = 0i64;
+            // SAFETY: `f` is a valid aligned pointer to `i64`.
+            unsafe {
+                let _ = QueryPerformanceFrequency(&mut f);
+            }
+            f.max(1) as f64
+        });
+
+        let mut counter = 0i64;
+        // SAFETY: `counter` is a valid aligned pointer to `i64`.
         unsafe {
-            let _ = QueryPerformanceFrequency(&mut f);
+            let _ = QueryPerformanceCounter(&mut counter);
         }
-        f.max(1) as f64
-    });
-
-    let mut counter = 0i64;
-    // SAFETY: `counter` is a valid aligned pointer to `i64`.
-    unsafe {
-        let _ = QueryPerformanceCounter(&mut counter);
+        counter as f64 / freq
     }
-    counter as f64 / freq
+}
+
+#[cfg(not(target_os = "windows"))]
+mod imp {
+    use std::sync::OnceLock;
+    use std::time::Instant;
+
+    static ORIGIN: OnceLock<Instant> = OnceLock::new();
+
+    pub fn qpc_seconds() -> f64 {
+        ORIGIN.get_or_init(Instant::now).elapsed().as_secs_f64()
+    }
+}
+
+/// Returns monotonic high-resolution time in seconds (`QueryPerformanceCounter` on Windows,
+/// `Instant::now()` on Linux).
+pub fn qpc_seconds() -> f64 {
+    imp::qpc_seconds()
 }
 
 /// Incremental least-squares estimator of device clock offset in ppm relative to a reference clock.

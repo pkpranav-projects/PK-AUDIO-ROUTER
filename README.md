@@ -1,10 +1,10 @@
 <div align="center">
 
-# PK AUDIO ROUTER: Synchronized Multi-Device Bluetooth Audio Routing for Windows
+# PK AUDIO ROUTER: Synchronized Multi-Device Bluetooth Audio Routing
 
 <p>
-  <img src="https://img.shields.io/badge/PLATFORM-WINDOWS%2010%2F11-F5B700?style=for-the-badge" alt="Platform: Windows 10/11" />
-  <img src="https://img.shields.io/badge/ENGINE-RUST%20%2B%20WASAPI-B8C4D4?style=for-the-badge&logo=rust&logoColor=white" alt="Engine: Rust + WASAPI" />
+  <img src="https://img.shields.io/badge/PLATFORM-WINDOWS%20%7C%20LINUX-F5B700?style=for-the-badge" alt="Platform: Windows | Linux" />
+  <img src="https://img.shields.io/badge/ENGINE-RUST%20%7C%20WASAPI%20%2F%20PIPEWIRE-B8C4D4?style=for-the-badge&logo=rust&logoColor=white" alt="Engine: Rust | WASAPI / PipeWire" />
   <img src="https://img.shields.io/badge/GUI-TAURI%202%20%2B%20SVELTE%205-2D7FB8?style=for-the-badge&logo=tauri&logoColor=white" alt="GUI: Tauri 2 + Svelte 5" />
 </p>
 <p>
@@ -18,7 +18,7 @@
 </p>
 
 <p>
-  A lightweight, on-demand Windows desktop app that routes system audio simultaneously to two or more Bluetooth headphones, wired headsets, or speakers with per-device latency compensation, PI clock-drift correction, and linked volume sync.
+  A lightweight, on-demand desktop app for <strong>Windows &amp; Linux</strong> that routes system audio simultaneously to two or more Bluetooth headphones, wired headsets, or speakers with per-device latency compensation, PI clock-drift correction, and linked volume sync.
 </p>
 
 <p>
@@ -59,6 +59,7 @@ flowchart LR
 | `app/src-tauri` | Tauri 2 desktop shell, system tray, single-instance IPC, opt-in autostart & `Ctrl+Alt+D` hotkey, GitHub Releases self-updater (SHA-256 verified) |
 | `app/src` | Svelte 5 UI (Deck, Devices, Sound/EQ, Profiles, Settings, Update dialogs) |
 | `install.bat` & `scripts/setup.ps1` | Universal Windows 10/11 setup launcher and prerequisite automation |
+| `install.sh` | Universal Linux setup launcher (apt/dnf/pacman/zypper/apk, PipeWire/PulseAudio, Desktop shortcut) |
 
 ---
 
@@ -93,7 +94,22 @@ install.bat
 > **Why isn't VB-CABLE bundled inside the app?**
 > VB-CABLE is donationware by VB-Audio ([www.vb-cable.com](https://www.vb-cable.com)). Its license explicitly prohibits integrating the package into another installer without the author's agreement, and because it is a Windows kernel audio driver, installing it always requires Administrator rights (UAC) and sometimes a reboot.
 
-### Option 2 — Manual Download
+### Option 2 — Linux: Clone & Run `install.sh` (No VB-CABLE Needed)
+
+```bash
+git clone https://github.com/pkpranav-projects/PK-AUDIO-ROUTER.git
+cd PK-AUDIO-ROUTER
+chmod +x install.sh
+./install.sh
+```
+
+`install.sh` auto-detects your distro (`apt`, `dnf`, `pacman`, `zypper`, `apk`) and:
+1. Installs runtime dependencies (`pulseaudio-utils` / `libpulse`, `curl`, WebKitGTK 4.1, AppIndicator, FUSE) if missing.
+2. Uses your built-in **PipeWire** (`pipewire-pulse`) or **PulseAudio** server to create a temporary null sink (`pk_audio_router_cable`) while Listen Together is on and remove it on off/exit — **zero VB-CABLE, zero driver install, zero reboot**.
+3. Downloads the latest Linux release asset (`.AppImage` / binary with SHA-256 verification) or builds from source cleanly (`--build` forces a local source build).
+4. Installs the app icon, App Menu entry (`~/.local/share/applications/pk-audio-router.desktop`), and clickable Desktop shortcut (`~/Desktop/PK AUDIO ROUTER.desktop`, marked trusted on GNOME).
+
+### Option 3 — Manual Download
 
 Grab the latest binaries from [**Releases (`v1.0.0`)**](https://github.com/pkpranav-projects/PK-AUDIO-ROUTER/releases/latest):
 

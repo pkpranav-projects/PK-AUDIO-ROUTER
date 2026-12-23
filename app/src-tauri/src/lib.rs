@@ -628,6 +628,7 @@ pub fn run() {
             });
 
             let config_dir = resolve_config_dir();
+            instance::write_pid_file(&config_dir);
             let app_settings_dir = config_dir.clone();
             let opts = RouterOptions {
                 config_dir: config_dir.clone(),
@@ -770,9 +771,11 @@ pub fn run() {
 
     app.run(|app_handle, event| {
         if let RunEvent::Exit = event {
-            if let Ok(router) = &app_handle.state::<AppState>().router {
+            let state = app_handle.state::<AppState>();
+            if let Ok(router) = &state.router {
                 let _ = router.shutdown();
             }
+            instance::remove_pid_file(&state.config_dir);
         }
     });
 }

@@ -1,7 +1,7 @@
 [package]
 name = "pk-audio-router"
 version = "1.0.0"
-description = "PK AUDIO ROUTER: multi-output Windows audio router desktop app"
+description = "PK AUDIO ROUTER: multi-output Windows and Linux audio router desktop app"
 authors = ["PK"]
 license = "GPL-3.0-only"
 edition = "2024"
@@ -32,7 +32,7 @@ reqwest = { version = "0.13", default-features = false, features = ["native-tls"
 semver = "1"
 sha2 = "0.11"
 
-[dependencies.windows]
+[target.'cfg(target_os = "windows")'.dependencies.windows]
 workspace = true
 features = [
     "Win32_Foundation",

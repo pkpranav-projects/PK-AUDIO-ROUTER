@@ -1,13 +1,10 @@
-//! COM initialization helpers.
+//! Thread apartment initialization helpers (COM MTA on Windows; no-op on Linux).
 
-use anyhow::Context;
-use windows::Win32::Foundation::{RPC_E_CHANGED_MODE, S_FALSE};
-
-/// Initializes COM on the calling thread in the multithreaded apartment (MTA).
-///
-/// Treats `S_FALSE` (already initialized as MTA) and `RPC_E_CHANGED_MODE`
-/// (already initialized on this thread) as `Ok(())`.
+#[cfg(target_os = "windows")]
 pub fn init_mta() -> anyhow::Result<()> {
+    use anyhow::Context;
+    use windows::Win32::Foundation::{RPC_E_CHANGED_MODE, S_FALSE};
+
     let hr = wasapi::initialize_mta();
     if hr.is_ok() || hr == S_FALSE || hr == RPC_E_CHANGED_MODE {
         Ok(())
@@ -15,4 +12,9 @@ pub fn init_mta() -> anyhow::Result<()> {
         hr.ok()
             .context("failed to initialize COM in multithreaded apartment")
     }
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn init_mta() -> anyhow::Result<()> {
+    Ok(())
 }

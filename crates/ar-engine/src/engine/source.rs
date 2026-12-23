@@ -8,12 +8,16 @@ use std::time::Duration;
 
 use ringbuf::HeapProd;
 use ringbuf::traits::{Consumer, Observer, Producer};
+#[cfg(target_os = "windows")]
 use wasapi::DeviceEnumerator;
+#[cfg(target_os = "windows")]
 use windows::Win32::Foundation::{CloseHandle, HANDLE};
+#[cfg(target_os = "windows")]
 use windows::Win32::System::Threading::{
     CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, CreateWaitableTimerExW, SetWaitableTimer,
     TIMER_ALL_ACCESS, WaitForSingleObject,
 };
+#[cfg(target_os = "windows")]
 use windows_core::PCWSTR;
 
 use crate::clock::{RateEstimator, qpc_seconds};
@@ -227,10 +231,12 @@ fn should_stop_source(
     now >= deadline
 }
 
+#[cfg(target_os = "windows")]
 struct HighResTimer {
     handle: Option<HANDLE>,
 }
 
+#[cfg(target_os = "windows")]
 impl HighResTimer {
     fn new() -> Self {
         // SAFETY: Passing null security attributes and null name to create an anonymous high-res waitable timer.
@@ -263,6 +269,7 @@ impl HighResTimer {
     }
 }
 
+#[cfg(target_os = "windows")]
 impl Drop for HighResTimer {
     fn drop(&mut self) {
         if let Some(h) = self.handle {
@@ -271,6 +278,20 @@ impl Drop for HighResTimer {
                 let _ = CloseHandle(h);
             }
         }
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+struct HighResTimer;
+
+#[cfg(not(target_os = "windows"))]
+impl HighResTimer {
+    fn new() -> Self {
+        Self
+    }
+
+    fn sleep_ms(&self, ms: u32) {
+        thread::sleep(Duration::from_millis(u64::from(ms)));
     }
 }
 
@@ -347,10 +368,17 @@ pub fn run_source_worker(
     }
 }
 
+#[cfg(target_os = "windows")]
 fn open_capture_on_thread(device_id: &str, buffer_ms: u32) -> anyhow::Result<CaptureStream> {
     com::init_mta()?;
     let enumerator = DeviceEnumerator::new()?;
     let dev = enumerator.get_device(device_id)?;
+    stream::open_capture_f32(&dev, buffer_ms)
+}
+
+#[cfg(not(target_os = "windows"))]
+fn open_capture_on_thread(device_id: &str, buffer_ms: u32) -> anyhow::Result<CaptureStream> {
+    let dev = crate::devices::get_device(crate::devices::Dir::Capture, device_id)?;
     stream::open_capture_f32(&dev, buffer_ms)
 }
 

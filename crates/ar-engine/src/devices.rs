@@ -1,14 +1,19 @@
 //! Audio device enumeration, querying, and default endpoint lookup.
 
 use serde::{Deserialize, Serialize};
+#[cfg(target_os = "windows")]
 use wasapi::{Device, DeviceEnumerator, DeviceState, Direction, SampleType, WasapiError};
+#[cfg(target_os = "windows")]
 use windows::Win32::Foundation::ERROR_NOT_FOUND;
+#[cfg(target_os = "windows")]
 use windows::Win32::Media::Audio::{
     DEVICE_STATE, DEVICE_STATE_ACTIVE, DEVICE_STATE_DISABLED, DEVICE_STATE_NOTPRESENT,
     DEVICE_STATE_UNPLUGGED, EDataFlow, ERole, IMMDeviceEnumerator, MMDeviceEnumerator,
 };
+#[cfg(target_os = "windows")]
 use windows::Win32::System::Com::{CLSCTX_ALL, CoCreateInstance};
 
+#[cfg(target_os = "windows")]
 use crate::com;
 
 /// Audio endpoint direction.
@@ -18,6 +23,7 @@ pub enum Dir {
     Capture,
 }
 
+#[cfg(target_os = "windows")]
 impl From<Dir> for Direction {
     fn from(d: Dir) -> Self {
         match d {
@@ -27,13 +33,14 @@ impl From<Dir> for Direction {
     }
 }
 
+#[cfg(target_os = "windows")]
 impl From<Dir> for EDataFlow {
     fn from(d: Dir) -> Self {
         Direction::from(d).into()
     }
 }
 
-/// Windows audio endpoint role.
+/// Audio endpoint role (Windows roles; Linux maps all roles to the default sink/source).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Role {
     Console,
@@ -41,6 +48,7 @@ pub enum Role {
     Communications,
 }
 
+#[cfg(target_os = "windows")]
 impl From<Role> for wasapi::Role {
     fn from(r: Role) -> Self {
         match r {
@@ -51,6 +59,7 @@ impl From<Role> for wasapi::Role {
     }
 }
 
+#[cfg(target_os = "windows")]
 impl From<Role> for ERole {
     fn from(r: Role) -> Self {
         wasapi::Role::from(r).into()
@@ -66,6 +75,7 @@ pub enum DevState {
     Unplugged,
 }
 
+#[cfg(target_os = "windows")]
 impl From<DeviceState> for DevState {
     fn from(s: DeviceState) -> Self {
         match s {
@@ -99,6 +109,7 @@ pub struct DeviceInfo {
 }
 
 /// Lists audio endpoints for the given direction.
+#[cfg(target_os = "windows")]
 pub fn list_devices(dir: Dir, include_inactive: bool) -> anyhow::Result<Vec<DeviceInfo>> {
     com::init_mta()?;
     to_infos(dir, enumerate_wasapi_devices(dir, include_inactive)?)
@@ -106,12 +117,14 @@ pub fn list_devices(dir: Dir, include_inactive: bool) -> anyhow::Result<Vec<Devi
 
 /// Lists active and disabled endpoints for the given direction (skips unplugged and
 /// not-present ones, such as Bluetooth devices that were removed long ago).
+#[cfg(target_os = "windows")]
 pub fn list_present_devices(dir: Dir) -> anyhow::Result<Vec<DeviceInfo>> {
     com::init_mta()?;
     let mask = DEVICE_STATE(DEVICE_STATE_ACTIVE.0 | DEVICE_STATE_DISABLED.0);
     to_infos(dir, enumerate_with_mask(dir, mask)?)
 }
 
+#[cfg(target_os = "windows")]
 fn to_infos(dir: Dir, raw_devices: Vec<Device>) -> anyhow::Result<Vec<DeviceInfo>> {
     let mut infos = Vec::with_capacity(raw_devices.len());
 
@@ -143,6 +156,7 @@ fn to_infos(dir: Dir, raw_devices: Vec<Device>) -> anyhow::Result<Vec<DeviceInfo
     Ok(infos)
 }
 
+#[cfg(target_os = "windows")]
 fn query_client_info(dev: &Device) -> (Option<MixFormat>, Option<f64>, Option<f64>) {
     let Ok(client) = dev.get_iaudioclient() else {
         return (None, None, None);
@@ -163,6 +177,7 @@ fn query_client_info(dev: &Device) -> (Option<MixFormat>, Option<f64>, Option<f6
     (mix_format, def_ms, min_ms)
 }
 
+#[cfg(target_os = "windows")]
 fn enumerate_wasapi_devices(dir: Dir, include_inactive: bool) -> anyhow::Result<Vec<Device>> {
     if !include_inactive {
         let enumerator = DeviceEnumerator::new()?;
@@ -183,6 +198,7 @@ fn enumerate_wasapi_devices(dir: Dir, include_inactive: bool) -> anyhow::Result<
     enumerate_with_mask(dir, state_mask)
 }
 
+#[cfg(target_os = "windows")]
 fn enumerate_with_mask(dir: Dir, state_mask: DEVICE_STATE) -> anyhow::Result<Vec<Device>> {
     // SAFETY: COM is initialized as MTA via `com::init_mta()`, and all COM interfaces are used on this apartment.
     unsafe {
@@ -279,6 +295,7 @@ pub fn select(query: &str, candidates: &[(String, String)]) -> Result<usize, Str
 }
 
 /// Finds an active audio endpoint matching `query` via [`select`].
+#[cfg(target_os = "windows")]
 pub fn find_device(dir: Dir, query: &str) -> anyhow::Result<Device> {
     com::init_mta()?;
     let enumerator = DeviceEnumerator::new()?;
@@ -299,6 +316,7 @@ pub fn find_device(dir: Dir, query: &str) -> anyhow::Result<Device> {
 }
 
 /// Returns the current state of the endpoint with `device_id` (works for disabled endpoints too).
+#[cfg(target_os = "windows")]
 pub fn device_state(device_id: &str) -> anyhow::Result<DevState> {
     com::init_mta()?;
     let enumerator = DeviceEnumerator::new()?;
@@ -326,6 +344,7 @@ pub fn wait_for_state(
 }
 
 /// Returns the device ID of the default endpoint for `(dir, role)`, or `None` if no default exists.
+#[cfg(target_os = "windows")]
 pub fn default_device_id(dir: Dir, role: Role) -> anyhow::Result<Option<String>> {
     com::init_mta()?;
     let enumerator = DeviceEnumerator::new()?;
@@ -335,6 +354,120 @@ pub fn default_device_id(dir: Dir, role: Role) -> anyhow::Result<Option<String>>
         Err(err) => Err(err.into()),
     }
 }
+
+#[cfg(not(target_os = "windows"))]
+mod linux {
+    use super::*;
+    use crate::pactl;
+
+    #[derive(Debug, Clone)]
+    pub struct Device {
+        pub id: String,
+        pub name: String,
+        pub dir: Dir,
+    }
+
+    impl Device {
+        pub fn get_id(&self) -> anyhow::Result<String> {
+            Ok(self.id.clone())
+        }
+
+        pub fn get_friendlyname(&self) -> anyhow::Result<String> {
+            Ok(self.name.clone())
+        }
+    }
+
+    fn nodes_for(dir: Dir) -> anyhow::Result<Vec<pactl::PaNode>> {
+        match dir {
+            Dir::Render => pactl::list_sinks(),
+            Dir::Capture => pactl::list_sources(),
+        }
+    }
+
+    pub fn list_devices(dir: Dir, _include_inactive: bool) -> anyhow::Result<Vec<DeviceInfo>> {
+        let nodes = nodes_for(dir)?;
+        Ok(nodes
+            .into_iter()
+            .map(|n| DeviceInfo {
+                id: n.name,
+                name: n.description,
+                dir,
+                state: DevState::Active,
+                mix_format: Some(MixFormat {
+                    sample_rate: 48_000,
+                    channels: 2,
+                    bits: 32,
+                    float: true,
+                }),
+                default_period_ms: Some(10.0),
+                min_period_ms: Some(5.0),
+            })
+            .collect())
+    }
+
+    pub fn list_present_devices(dir: Dir) -> anyhow::Result<Vec<DeviceInfo>> {
+        list_devices(dir, true)
+    }
+
+    pub fn find_device(dir: Dir, query: &str) -> anyhow::Result<Device> {
+        let nodes = nodes_for(dir)?;
+        let candidates: Vec<(String, String)> = nodes
+            .iter()
+            .map(|n| (n.name.clone(), n.description.clone()))
+            .collect();
+        let idx = select(query, &candidates).map_err(|msg| anyhow::anyhow!("{msg}"))?;
+        let n = &nodes[idx];
+        Ok(Device {
+            id: n.name.clone(),
+            name: n.description.clone(),
+            dir,
+        })
+    }
+
+    pub fn get_device(dir: Dir, id: &str) -> anyhow::Result<Device> {
+        if let Ok(nodes) = nodes_for(dir)
+            && let Some(n) = nodes.into_iter().find(|n| n.name == id)
+        {
+            return Ok(Device {
+                id: n.name,
+                name: n.description,
+                dir,
+            });
+        }
+        Ok(Device {
+            id: id.to_string(),
+            name: id.to_string(),
+            dir,
+        })
+    }
+
+    pub fn device_state(device_id: &str) -> anyhow::Result<DevState> {
+        if let Ok(sinks) = pactl::list_sinks()
+            && sinks.iter().any(|s| s.name == device_id)
+        {
+            return Ok(DevState::Active);
+        }
+        if let Ok(sources) = pactl::list_sources()
+            && sources.iter().any(|s| s.name == device_id)
+        {
+            return Ok(DevState::Active);
+        }
+        Ok(DevState::NotPresent)
+    }
+
+    pub fn default_device_id(dir: Dir, _role: Role) -> anyhow::Result<Option<String>> {
+        match dir {
+            Dir::Render => pactl::default_sink(),
+            Dir::Capture => pactl::default_source(),
+        }
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+pub use linux::{
+    Device, default_device_id, device_state, find_device, get_device, list_devices,
+    list_present_devices,
+};
 
 #[cfg(test)]
 mod tests {

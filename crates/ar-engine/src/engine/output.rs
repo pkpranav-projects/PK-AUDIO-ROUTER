@@ -12,6 +12,7 @@ use rubato::audioadapter_buffers::direct::InterleavedSlice;
 use rubato::{
     Async, FixedAsync, Resampler, SincInterpolationParameters, SincInterpolationType, WindowFunction,
 };
+#[cfg(target_os = "windows")]
 use wasapi::DeviceEnumerator;
 
 use crate::clock::{RateEstimator, qpc_seconds};
@@ -186,10 +187,17 @@ pub fn run_output_worker(args: OutputWorkerArgs) {
     }
 }
 
+#[cfg(target_os = "windows")]
 fn open_render_on_thread(device_id: &str, buffer_ms: u32) -> anyhow::Result<RenderStream> {
     com::init_mta()?;
     let enumerator = DeviceEnumerator::new()?;
     let dev = enumerator.get_device(device_id)?;
+    stream::open_render_f32(&dev, buffer_ms)
+}
+
+#[cfg(not(target_os = "windows"))]
+fn open_render_on_thread(device_id: &str, buffer_ms: u32) -> anyhow::Result<RenderStream> {
+    let dev = crate::devices::get_device(crate::devices::Dir::Render, device_id)?;
     stream::open_render_f32(&dev, buffer_ms)
 }
 

@@ -18,13 +18,28 @@ pub struct RouterOptions {
 
 impl Default for RouterOptions {
     fn default() -> Self {
-        let base = std::env::var_os("APPDATA")
-            .map(PathBuf::from)
-            .unwrap_or_else(std::env::temp_dir);
+        #[cfg(target_os = "windows")]
+        let (base, render_q, capture_q) = (
+            std::env::var_os("APPDATA")
+                .map(PathBuf::from)
+                .unwrap_or_else(std::env::temp_dir),
+            "CABLE Input".to_string(),
+            "CABLE Output".to_string(),
+        );
+        #[cfg(not(target_os = "windows"))]
+        let (base, render_q, capture_q) = (
+            std::env::var_os("XDG_CONFIG_HOME")
+                .filter(|v| !v.is_empty())
+                .map(PathBuf::from)
+                .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))
+                .unwrap_or_else(std::env::temp_dir),
+            ar_engine::pactl::VIRTUAL_SINK_NAME.to_string(),
+            ar_engine::pactl::VIRTUAL_SOURCE_NAME.to_string(),
+        );
         Self {
             config_dir: base.join("PKAudioRouter"),
-            cable_render_query: "CABLE Input".to_string(),
-            cable_capture_query: "CABLE Output".to_string(),
+            cable_render_query: render_q,
+            cable_capture_query: capture_q,
             manage_default_device: true,
             silent: false,
             prepare_uninstall: false,

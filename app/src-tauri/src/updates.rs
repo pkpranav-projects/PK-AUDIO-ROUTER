@@ -598,6 +598,7 @@ async fn fetch_latest_release(client: &reqwest::Client) -> Result<Option<Release
 
 /// Starts the installer the way Explorer would (so Windows can ask for elevation if an
 /// installer ever needs it).
+#[cfg(target_os = "windows")]
 fn launch_installer(path: &Path) -> Result<(), String> {
     use windows::Win32::UI::Shell::ShellExecuteW;
     use windows::Win32::UI::WindowsAndMessaging::SW_SHOW;
@@ -614,12 +615,23 @@ fn launch_installer(path: &Path) -> Result<(), String> {
     }
 }
 
+#[cfg(not(target_os = "windows"))]
+fn launch_installer(_path: &Path) -> Result<(), String> {
+    Err("Self-installing updates are only supported on the Windows installer copy. Download the latest release from GitHub.".into())
+}
+
 /// The NSIS installer puts `uninstall.exe` next to the app; a portable copy has none.
+#[cfg(target_os = "windows")]
 fn is_installed_copy() -> bool {
     std::env::current_exe()
         .ok()
         .and_then(|exe| exe.parent().map(|dir| dir.join("uninstall.exe").is_file()))
         .unwrap_or(false)
+}
+
+#[cfg(not(target_os = "windows"))]
+fn is_installed_copy() -> bool {
+    false
 }
 
 fn now_unix_ms() -> u64 {

@@ -1,4 +1,5 @@
-//! Windows default audio endpoint switching via undocumented `IPolicyConfig` and backup/restore.
+//! Default audio endpoint switching (`IPolicyConfig` on Windows, `pactl` on Linux)
+//! and backup/restore.
 
 use std::fs::{self, OpenOptions};
 use std::io::{ErrorKind, Write};
@@ -8,103 +9,177 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use anyhow::Context;
 use serde::{Deserialize, Serialize};
-use wasapi::DeviceEnumerator;
-use windows::Win32::Foundation::PROPERTYKEY;
-use windows::Win32::Media::Audio::{ERole, WAVEFORMATEX};
-use windows::Win32::System::Com::StructuredStorage::PROPVARIANT;
-use windows::Win32::System::Com::{CLSCTX_ALL, CoCreateInstance};
-use windows_core::{GUID, HRESULT, HSTRING, IUnknown, IUnknown_Vtbl, PCWSTR, interface};
 
-use crate::com;
 use crate::devices::{Dir, Role, default_device_id};
 
-const CLSID_POLICY_CONFIG_CLIENT: GUID = GUID::from_u128(0x870af99c_171d_4f9e_af0d_e63df40c2bc9);
+#[cfg(target_os = "windows")]
+mod imp {
+    use anyhow::Context;
+    use wasapi::DeviceEnumerator;
+    use windows::Win32::Foundation::PROPERTYKEY;
+    use windows::Win32::Media::Audio::{ERole, WAVEFORMATEX};
+    use windows::Win32::System::Com::StructuredStorage::PROPVARIANT;
+    use windows::Win32::System::Com::{CLSCTX_ALL, CoCreateInstance};
+    use windows_core::{GUID, HRESULT, HSTRING, IUnknown, IUnknown_Vtbl, PCWSTR, interface};
 
-#[allow(non_snake_case)]
-mod raw_policy {
-    use super::*;
+    use crate::com;
+    use crate::devices::{Dir, Role, default_device_id};
 
-    // Vtable layout adapted from the com-policy-config crate (MIT, https://github.com/sidit77/com-policy-config)
-    #[interface("f8679f50-850a-41cf-9c72-430f290290c8")]
-    pub(super) unsafe trait IPolicyConfig: IUnknown {
-        fn GetMixFormat(&self, device_id: PCWSTR, format: *mut *mut WAVEFORMATEX) -> HRESULT;
-        fn GetDeviceFormat(
-            &self,
-            device_id: PCWSTR,
-            default: i32,
-            format: *mut *mut WAVEFORMATEX,
-        ) -> HRESULT;
-        fn ResetDeviceFormat(&self, device_id: PCWSTR) -> HRESULT;
-        fn SetDeviceFormat(
-            &self,
-            device_id: PCWSTR,
-            endpoint_format: *mut WAVEFORMATEX,
-            mix_format: *mut WAVEFORMATEX,
-        ) -> HRESULT;
-        fn GetProcessingPeriod(
-            &self,
-            device_id: PCWSTR,
-            default: i32,
-            default_period: *mut i64,
-            min_period: *mut i64,
-        ) -> HRESULT;
-        fn SetProcessingPeriod(&self, device_id: PCWSTR, period: *mut i64) -> HRESULT;
-        fn GetShareMode(&self, device_id: PCWSTR, mode: *mut i32) -> HRESULT;
-        fn SetShareMode(&self, device_id: PCWSTR, mode: *mut i32) -> HRESULT;
-        fn GetPropertyValue(
-            &self,
-            device_id: PCWSTR,
-            b_fx_store: i32,
-            key: *const PROPERTYKEY,
-            pv: *mut PROPVARIANT,
-        ) -> HRESULT;
-        fn SetPropertyValue(
-            &self,
-            device_id: PCWSTR,
-            b_fx_store: i32,
-            key: *const PROPERTYKEY,
-            pv: *mut PROPVARIANT,
-        ) -> HRESULT;
-        pub(super) fn SetDefaultEndpoint(&self, device_id: PCWSTR, role: ERole) -> HRESULT;
-        pub(super) fn SetEndpointVisibility(&self, device_id: PCWSTR, visible: i32) -> HRESULT;
+    use super::BackupEntry;
+
+    const CLSID_POLICY_CONFIG_CLIENT: GUID = GUID::from_u128(0x870af99c_171d_4f9e_af0d_e63df40c2bc9);
+
+    #[allow(non_snake_case)]
+    mod raw_policy {
+        use super::*;
+
+        // Vtable layout adapted from the com-policy-config crate (MIT, https://github.com/sidit77/com-policy-config)
+        #[interface("f8679f50-850a-41cf-9c72-430f290290c8")]
+        pub(super) unsafe trait IPolicyConfig: IUnknown {
+            fn GetMixFormat(&self, device_id: PCWSTR, format: *mut *mut WAVEFORMATEX) -> HRESULT;
+            fn GetDeviceFormat(
+                &self,
+                device_id: PCWSTR,
+                default: i32,
+                format: *mut *mut WAVEFORMATEX,
+            ) -> HRESULT;
+            fn ResetDeviceFormat(&self, device_id: PCWSTR) -> HRESULT;
+            fn SetDeviceFormat(
+                &self,
+                device_id: PCWSTR,
+                endpoint_format: *mut WAVEFORMATEX,
+                mix_format: *mut WAVEFORMATEX,
+            ) -> HRESULT;
+            fn GetProcessingPeriod(
+                &self,
+                device_id: PCWSTR,
+                default: i32,
+                default_period: *mut i64,
+                min_period: *mut i64,
+            ) -> HRESULT;
+            fn SetProcessingPeriod(&self, device_id: PCWSTR, period: *mut i64) -> HRESULT;
+            fn GetShareMode(&self, device_id: PCWSTR, mode: *mut i32) -> HRESULT;
+            fn SetShareMode(&self, device_id: PCWSTR, mode: *mut i32) -> HRESULT;
+            fn GetPropertyValue(
+                &self,
+                device_id: PCWSTR,
+                b_fx_store: i32,
+                key: *const PROPERTYKEY,
+                pv: *mut PROPVARIANT,
+            ) -> HRESULT;
+            fn SetPropertyValue(
+                &self,
+                device_id: PCWSTR,
+                b_fx_store: i32,
+                key: *const PROPERTYKEY,
+                pv: *mut PROPVARIANT,
+            ) -> HRESULT;
+            pub(super) fn SetDefaultEndpoint(&self, device_id: PCWSTR, role: ERole) -> HRESULT;
+            pub(super) fn SetEndpointVisibility(&self, device_id: PCWSTR, visible: i32) -> HRESULT;
+        }
+    }
+
+    use raw_policy::IPolicyConfig;
+
+    pub fn set_endpoint_visibility(device_id: &str, visible: bool) -> anyhow::Result<()> {
+        com::init_mta()?;
+        let w_id = HSTRING::from(device_id);
+        // SAFETY: COM is initialized; `CLSID_POLICY_CONFIG_CLIENT` implements `IPolicyConfig`
+        // and `w_id` stays alive for the duration of `SetEndpointVisibility`.
+        let hr = unsafe {
+            let policy: IPolicyConfig =
+                CoCreateInstance(&CLSID_POLICY_CONFIG_CLIENT, None, CLSCTX_ALL)
+                    .context("failed to instantiate CPolicyConfigClient")?;
+            policy.SetEndpointVisibility(PCWSTR(w_id.as_ptr()), i32::from(visible))
+        };
+        hr.ok()
+            .with_context(|| format!("SetEndpointVisibility({visible}) failed for {device_id}"))?;
+        Ok(())
+    }
+
+    pub fn set_default_endpoint(device_id: &str, role: Role) -> anyhow::Result<()> {
+        com::init_mta()?;
+        let w_id = HSTRING::from(device_id);
+        // SAFETY: COM is initialized; `CLSID_POLICY_CONFIG_CLIENT` implements `IPolicyConfig`
+        // and `w_id` stays alive for the duration of `SetDefaultEndpoint`.
+        let hr = unsafe {
+            let policy: IPolicyConfig =
+                CoCreateInstance(&CLSID_POLICY_CONFIG_CLIENT, None, CLSCTX_ALL)
+                    .context("failed to instantiate CPolicyConfigClient")?;
+            policy.SetDefaultEndpoint(PCWSTR(w_id.as_ptr()), role.into())
+        };
+        hr.ok()
+            .with_context(|| format!("SetDefaultEndpoint failed for role {role:?}"))?;
+        Ok(())
+    }
+
+    pub fn collect_default_entries() -> anyhow::Result<Vec<BackupEntry>> {
+        com::init_mta()?;
+        let enumerator = DeviceEnumerator::new()?;
+        let mut entries = Vec::new();
+        for role in [Role::Console, Role::Multimedia, Role::Communications] {
+            if let Some(id) = default_device_id(Dir::Render, role)? {
+                let name = enumerator
+                    .get_device(&id)
+                    .and_then(|d| d.get_friendlyname())
+                    .unwrap_or_else(|_| id.clone());
+                entries.push(BackupEntry { role, id, name });
+            }
+        }
+        Ok(entries)
+    }
+
+    pub fn ensure_virtual_cable(_sink_name: &str) -> anyhow::Result<()> {
+        Ok(())
+    }
+
+    pub fn remove_virtual_cable(_sink_name: &str) -> anyhow::Result<()> {
+        Ok(())
     }
 }
 
-use raw_policy::IPolicyConfig;
+#[cfg(not(target_os = "windows"))]
+mod imp {
+    use crate::devices::{Dir, Role, default_device_id, get_device};
+    use crate::pactl;
 
-/// Enables (`visible = true`) or disables an audio endpoint, like "Enable"/"Disable" in the
-/// Windows Sound control panel. The endpoint keeps its ID; a disabled endpoint is hidden from
-/// apps and cannot be picked as a Windows default.
-pub fn set_endpoint_visibility(device_id: &str, visible: bool) -> anyhow::Result<()> {
-    com::init_mta()?;
-    let w_id = HSTRING::from(device_id);
-    // SAFETY: COM is initialized; `CLSID_POLICY_CONFIG_CLIENT` implements `IPolicyConfig`
-    // and `w_id` stays alive for the duration of `SetEndpointVisibility`.
-    let hr = unsafe {
-        let policy: IPolicyConfig = CoCreateInstance(&CLSID_POLICY_CONFIG_CLIENT, None, CLSCTX_ALL)
-            .context("failed to instantiate CPolicyConfigClient")?;
-        policy.SetEndpointVisibility(PCWSTR(w_id.as_ptr()), i32::from(visible))
-    };
-    hr.ok()
-        .with_context(|| format!("SetEndpointVisibility({visible}) failed for {device_id}"))?;
-    Ok(())
+    use super::BackupEntry;
+
+    pub fn set_endpoint_visibility(_device_id: &str, _visible: bool) -> anyhow::Result<()> {
+        Ok(())
+    }
+
+    pub fn set_default_endpoint(device_id: &str, _role: Role) -> anyhow::Result<()> {
+        pactl::set_default_sink(device_id)
+    }
+
+    pub fn collect_default_entries() -> anyhow::Result<Vec<BackupEntry>> {
+        let mut entries = Vec::new();
+        if let Some(id) = default_device_id(Dir::Render, Role::Multimedia)? {
+            let name = get_device(Dir::Render, &id)
+                .map(|d| d.name)
+                .unwrap_or_else(|_| id.clone());
+            entries.push(BackupEntry {
+                role: Role::Multimedia,
+                id,
+                name,
+            });
+        }
+        Ok(entries)
+    }
+
+    pub fn ensure_virtual_cable(sink_name: &str) -> anyhow::Result<()> {
+        pactl::ensure_null_sink(sink_name, "PK AUDIO ROUTER Input")
+    }
+
+    pub fn remove_virtual_cable(sink_name: &str) -> anyhow::Result<()> {
+        pactl::remove_null_sink(sink_name)
+    }
 }
 
-/// Sets the Windows default audio endpoint for `role` to `device_id`.
-pub fn set_default_endpoint(device_id: &str, role: Role) -> anyhow::Result<()> {
-    com::init_mta()?;
-    let w_id = HSTRING::from(device_id);
-    // SAFETY: COM is initialized; `CLSID_POLICY_CONFIG_CLIENT` implements `IPolicyConfig`
-    // and `w_id` stays alive for the duration of `SetDefaultEndpoint`.
-    let hr = unsafe {
-        let policy: IPolicyConfig = CoCreateInstance(&CLSID_POLICY_CONFIG_CLIENT, None, CLSCTX_ALL)
-            .context("failed to instantiate CPolicyConfigClient")?;
-        policy.SetDefaultEndpoint(PCWSTR(w_id.as_ptr()), role.into())
-    };
-    hr.ok()
-        .with_context(|| format!("SetDefaultEndpoint failed for role {role:?}"))?;
-    Ok(())
-}
+pub use imp::{
+    ensure_virtual_cable, remove_virtual_cable, set_default_endpoint, set_endpoint_visibility,
+};
 
 /// Serialized backup of default render endpoints across roles.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -121,11 +196,21 @@ pub struct BackupEntry {
     pub name: String,
 }
 
-/// Returns `%APPDATA%\PKAudioRouter\proto-default-backup.json`.
+/// Returns `%APPDATA%\PKAudioRouter\proto-default-backup.json` on Windows, or
+/// `$XDG_CONFIG_HOME/PKAudioRouter/proto-default-backup.json` (`~/.config/...`) on Linux.
 pub fn backup_path() -> PathBuf {
+    #[cfg(target_os = "windows")]
     let base = std::env::var_os("APPDATA")
         .map(PathBuf::from)
         .unwrap_or_else(std::env::temp_dir);
+
+    #[cfg(not(target_os = "windows"))]
+    let base = std::env::var_os("XDG_CONFIG_HOME")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))
+        .unwrap_or_else(std::env::temp_dir);
+
     base.join("PKAudioRouter").join("proto-default-backup.json")
 }
 
@@ -137,19 +222,7 @@ pub fn save_backup_if_absent() -> anyhow::Result<bool> {
         return Ok(false);
     }
 
-    com::init_mta()?;
-    let enumerator = DeviceEnumerator::new()?;
-    let mut entries = Vec::new();
-    for role in [Role::Console, Role::Multimedia, Role::Communications] {
-        if let Some(id) = default_device_id(Dir::Render, role)? {
-            let name = enumerator
-                .get_device(&id)
-                .and_then(|d| d.get_friendlyname())
-                .unwrap_or_else(|_| id.clone());
-            entries.push(BackupEntry { role, id, name });
-        }
-    }
-
+    let entries = imp::collect_default_entries()?;
     let saved_unix_s = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()

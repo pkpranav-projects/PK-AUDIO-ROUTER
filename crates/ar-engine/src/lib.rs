@@ -3,6 +3,8 @@ pub mod com;
 pub mod devices;
 pub mod engine;
 pub mod meter;
+#[cfg(not(target_os = "windows"))]
+pub mod pactl;
 pub mod policy;
 pub mod rt;
 pub mod stream;

@@ -59,7 +59,11 @@ const ENGINE_TARGET_MS: f64 = 40.0;
 const ENGINE_BUFFER_MS: u32 = 20;
 const MAX_NOTICES: usize = 5;
 
+#[cfg(target_os = "windows")]
 const MSG_CABLE_MISSING: &str = "VB-CABLE is not installed. Install it from vb-audio.com/Cable, then turn Listen Together on again.";
+#[cfg(not(target_os = "windows"))]
+const MSG_CABLE_MISSING: &str =
+    "PipeWire/PulseAudio (pactl) was not found. Install pulseaudio-utils and restart PK AUDIO ROUTER.";
 const MSG_RECOVERED: &str =
     "PK AUDIO ROUTER closed unexpectedly last time. Your previous output was restored.";
 const MSG_DEFAULT_ON_CABLE: &str =
@@ -459,6 +463,8 @@ impl ServiceRuntime {
                 rt.logger
                     .error(&format!("Failed to turn VB-CABLE back on for uninstall: {err:#}"));
             }
+            #[cfg(not(target_os = "windows"))]
+            let _ = ar_engine::policy::remove_virtual_cable(&rt.opts.cable_render_query);
         } else if rt.hides_cable_when_off() {
             // The router always starts off: hide VB-CABLE now if the user wants it hidden.
             rt.hide_cable_endpoints();
@@ -951,6 +957,13 @@ impl ServiceRuntime {
             if self.cable_render_id.is_some() && self.cable_capture_id.is_some() {
                 CableStatus::Ready
             } else {
+                #[cfg(not(target_os = "windows"))]
+                if self.phase == Phase::Off && ar_engine::pactl::is_available() {
+                    CableStatus::Ready
+                } else {
+                    CableStatus::Missing
+                }
+                #[cfg(target_os = "windows")]
                 CableStatus::Missing
             };
 
@@ -1302,6 +1315,13 @@ impl ServiceRuntime {
             return Ok(());
         }
 
+        #[cfg(not(target_os = "windows"))]
+        if let Err(err) = ar_engine::policy::ensure_virtual_cable(&self.opts.cable_render_query) {
+            self.logger
+                .error(&format!("Failed to create Linux virtual sink: {err:#}"));
+            anyhow::bail!("Could not create virtual audio sink via pactl: {err:#}");
+        }
+
         self.refresh_devices();
         self.poll_master_volume();
 
@@ -1499,6 +1519,12 @@ impl ServiceRuntime {
         // default by itself if CABLE Input were still the default).
         if self.hides_cable_when_off() {
             self.hide_cable_endpoints();
+        }
+
+        #[cfg(not(target_os = "windows"))]
+        if let Err(err) = ar_engine::policy::remove_virtual_cable(&self.opts.cable_render_query) {
+            self.logger
+                .warn(&format!("Failed to remove Linux virtual sink: {err:#}"));
         }
 
         self.sync_default_on_cable_notice();
