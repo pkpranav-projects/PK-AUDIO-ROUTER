@@ -22,7 +22,7 @@ impl Default for RouterOptions {
             .map(PathBuf::from)
             .unwrap_or_else(std::env::temp_dir);
         Self {
-            config_dir: base.join("AudioRouter"),
+            config_dir: base.join("PKAudioRouter"),
             cable_render_query: "CABLE Input".to_string(),
             cable_capture_query: "CABLE Output".to_string(),
             manage_default_device: true,
@@ -183,5 +183,7 @@ pub struct RouterState {
     pub guard_comms_mic: bool,
     /// Whether the VB-CABLE endpoints are disabled while Listen Together is off.
     pub hide_cable_when_off: bool,
+    /// Whether changing one device's volume moves every saved device together.
+    pub linked_volume: bool,
     pub profiles: Vec<ProfileView>,
 }

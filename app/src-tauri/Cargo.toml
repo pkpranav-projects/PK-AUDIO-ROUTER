@@ -1,17 +1,17 @@
 [package]
-name = "audio-router"
-version = "0.2.0"
-description = "Multi-output Windows audio router desktop app"
-authors = ["MaRCoilBRaZ"]
+name = "pk-audio-router"
+version = "1.0.0"
+description = "PK AUDIO ROUTER: multi-output Windows audio router desktop app"
+authors = ["PK"]
 license = "GPL-3.0-only"
 edition = "2024"
 
 [lib]
-name = "audio_router_lib"
+name = "pk_audio_router_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [[bin]]
-name = "audio-router"
+name = "pk-audio-router"
 path = "src/main.rs"
 
 [build-dependencies]
@@ -23,6 +23,8 @@ ar-router = { path = "../../crates/ar-router" }
 serde = { workspace = true }
 serde_json = { workspace = true }
 tauri = { version = "2.13", features = ["tray-icon", "image-png"] }
+tauri-plugin-autostart = "2"
+tauri-plugin-global-shortcut = "2"
 tauri-plugin-opener = "2.7"
 tauri-plugin-single-instance = "2.5"
 # Updates: GitHub API + installer download over HTTPS with Windows' own TLS (SChannel).

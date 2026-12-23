@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Audio Router",
-  "version": "0.2.0",
-  "identifier": "io.github.marcoilbraz.audiorouter",
+  "productName": "PK AUDIO ROUTER",
+  "version": "1.0.0",
+  "identifier": "com.pkpranav.pkaudiorouter",
   "build": {
     "beforeDevCommand": "npm run dev",
     "devUrl": "http://localhost:1420",
@@ -13,12 +13,13 @@
     "windows": [
       {
         "label": "main",
-        "title": "Audio Router",
+        "title": "PK AUDIO ROUTER",
         "width": 1100,
         "height": 720,
         "minWidth": 900,
         "minHeight": 600,
         "center": true,
+        "visible": false,
         "theme": "Dark",
         "backgroundColor": "#0F1B33",
         "resizable": true
@@ -31,11 +32,11 @@
   "bundle": {
     "active": true,
     "targets": ["nsis"],
-    "publisher": "MaRCoilBRaZ",
-    "homepage": "https://github.com/MaRCoilBRaZ/AudioRouter",
-    "copyright": "Copyright (C) 2026 MaRCoilBRaZ. Licensed under GPL-3.0.",
-    "shortDescription": "Play Windows audio on several outputs at once",
-    "longDescription": "Audio Router plays the same Windows audio on several headphones and speakers at once, in sync.",
+    "publisher": "PK",
+    "homepage": "https://github.com/pkpranav-projects/PK-DUAL-AUDIO",
+    "copyright": "Copyright (C) 2026 PK. Based on Audio Router by MaRCoilBRaZ. Licensed under GPL-3.0.",
+    "shortDescription": "Play Windows audio on two headphones at once",
+    "longDescription": "PK AUDIO ROUTER plays the same Windows audio on several headphones and speakers at once, in sync, with linked volume for both headphones.",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",

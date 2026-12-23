@@ -1,10 +1,10 @@
 //! Updates from GitHub Releases, without a signing key.
 //!
-//! Audio Router checks 15 s after it starts and then once a day (if the user leaves automatic
+//! PK AUDIO ROUTER checks 15 s after it starts and then once a day (if the user leaves automatic
 //! checks on). It asks the GitHub API for the latest release, and on an installed copy it
 //! downloads the x64 installer over HTTPS in the background, checks its size and the SHA-256
 //! digest GitHub publishes for it, and offers "Restart to update". The update runs the NSIS
-//! installer in passive mode, which starts Audio Router again when done.
+//! installer in passive mode, which starts PK AUDIO ROUTER again when done.
 //!
 //! There is deliberately no update signing key: nothing can be lost that would stop installed
 //! copies from updating. Trust comes from HTTPS and the GitHub release itself.
@@ -23,14 +23,15 @@ use sha2::{Digest, Sha256};
 use tauri::AppHandle;
 
 /// The latest published release (drafts and pre-releases are not returned).
-const RELEASES_API: &str = "https://api.github.com/repos/MaRCoilBRaZ/AudioRouter/releases/latest";
+const RELEASES_API: &str =
+    "https://api.github.com/repos/pkpranav-projects/PK-DUAL-AUDIO/releases/latest";
 /// Testing only: another URL that answers like [`RELEASES_API`]. Plain `http` is accepted for
 /// loopback addresses only.
-const UPDATE_URL_ENV: &str = "AUDIO_ROUTER_UPDATE_URL";
+const UPDATE_URL_ENV: &str = "PK_AUDIO_ROUTER_UPDATE_URL";
 /// The release asset to install, as the release workflow names it.
 const SETUP_SUFFIX: &str = "_x64-setup.exe";
 /// Under `%TEMP%`; emptied before each download.
-const DOWNLOAD_DIR: &str = "AudioRouter-update";
+const DOWNLOAD_DIR: &str = "PKAudioRouter-update";
 /// NSIS installer arguments, as tauri-plugin-updater passes them: passive (progress only),
 /// update mode (keeps the old version's uninstaller from running), restart the app at the end.
 const INSTALLER_ARGS: &str = "/P /UPDATE /R";
@@ -42,7 +43,7 @@ const SETTINGS_FILE: &str = "updates.json";
 const RESTART_MARKER_FILE: &str = "update-restart.json";
 const FIRST_CHECK_DELAY: Duration = Duration::from_secs(15);
 const CHECK_INTERVAL: Duration = Duration::from_secs(24 * 60 * 60);
-/// A restart marker older than this is ignored: the update did not restart Audio Router.
+/// A restart marker older than this is ignored: the update did not restart PK AUDIO ROUTER.
 const RESTART_MARKER_MAX_AGE_MS: u64 = 10 * 60 * 1000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -84,23 +85,19 @@ pub struct UpdateView {
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct UpdateSettings {
-    #[serde(default = "default_true")]
+    #[serde(default)]
     check_for_updates: bool,
 }
 
 impl Default for UpdateSettings {
     fn default() -> Self {
         Self {
-            check_for_updates: true,
+            check_for_updates: false,
         }
     }
 }
 
-fn default_true() -> bool {
-    true
-}
-
-/// Written just before the installer starts, read by the next Audio Router start.
+/// Written just before the installer starts, read by the next PK AUDIO ROUTER start.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct RestartMarker {
@@ -293,7 +290,7 @@ impl Updates {
             return Ok(());
         }
 
-        let download_failed = format!("Couldn't download Audio Router {version}. Try again later.");
+        let download_failed = format!("Couldn't download PK AUDIO ROUTER {version}. Try again later.");
         let Some(asset) = release.setup.as_ref() else {
             return Err(Failure::new(
                 download_failed,
@@ -313,7 +310,7 @@ impl Updates {
         Ok(())
     }
 
-    /// Downloads the installer to `%TEMP%\AudioRouter-update`, checking size and SHA-256.
+    /// Downloads the installer to `%TEMP%\PKAudioRouter-update`, checking size and SHA-256.
     async fn download(
         &self,
         client: &reqwest::Client,
@@ -329,8 +326,8 @@ impl Updates {
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).map_err(|e| format!("create {}: {e}", dir.display()))?;
         // The file name comes from the parsed version, never from the server.
-        let path = dir.join(format!("AudioRouter_{version}{SETUP_SUFFIX}"));
-        let part = dir.join(format!("AudioRouter_{version}{SETUP_SUFFIX}.part"));
+        let path = dir.join(format!("PKAudioRouter_{version}{SETUP_SUFFIX}"));
+        let part = dir.join(format!("PKAudioRouter_{version}{SETUP_SUFFIX}.part"));
 
         let mut response = client
             .get(url)
@@ -367,12 +364,12 @@ impl Updates {
     }
 
     /// Installs the downloaded update. On success this process ends: the installer replaces
-    /// Audio Router and starts it again. Blocking: call it off the main thread.
+    /// PK AUDIO ROUTER and starts it again. Blocking: call it off the main thread.
     pub fn install(&self, resume_listen_together: bool) -> Result<(), String> {
         let pending = {
             let mut g = self.lock();
             if g.busy {
-                return Err("Audio Router is still checking for updates. Try again in a moment.".into());
+                return Err("PK AUDIO ROUTER is still checking for updates. Try again in a moment.".into());
             }
             let Some(pending) = g.pending.clone().filter(|p| p.path.is_file()) else {
                 g.pending = None;
@@ -392,7 +389,7 @@ impl Updates {
         let _ = write_restart_marker(&self.config_dir, &marker);
 
         // Puts Windows audio back and runs the usual Tauri cleanup before the installer starts
-        // (its first step closes any running Audio Router).
+        // (its first step closes any running PK AUDIO ROUTER).
         (self.before_exit)();
         if launch_installer(&pending.path).is_ok() {
             std::process::exit(0);
@@ -553,7 +550,7 @@ fn verify_download(received: u64, sha256: &[u8], asset: &SetupAsset) -> Result<(
 
 fn http_client(current_version: &str) -> reqwest::Result<reqwest::Client> {
     reqwest::Client::builder()
-        .user_agent(format!("AudioRouter/{current_version}"))
+        .user_agent(format!("PKAudioRouter/{current_version}"))
         .connect_timeout(CONNECT_TIMEOUT)
         .read_timeout(READ_TIMEOUT)
         // GitHub sends downloads to another host; never follow a redirect to plain HTTP.
@@ -692,11 +689,11 @@ mod tests {
     }
 
     #[test]
-    fn settings_default_to_automatic_checks() {
+    fn settings_default_to_manual_checks() {
         let parsed: UpdateSettings = serde_json::from_str("{}").unwrap();
-        assert!(parsed.check_for_updates);
-        let off: UpdateSettings = serde_json::from_str(r#"{"checkForUpdates":false}"#).unwrap();
-        assert!(!off.check_for_updates);
+        assert!(!parsed.check_for_updates);
+        let on: UpdateSettings = serde_json::from_str(r#"{"checkForUpdates":true}"#).unwrap();
+        assert!(on.check_for_updates);
     }
 
     #[test]
@@ -704,9 +701,9 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("ar-updates-test-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
 
-        assert!(load_settings(&dir).check_for_updates);
-        save_settings(&dir, &UpdateSettings { check_for_updates: false }).unwrap();
         assert!(!load_settings(&dir).check_for_updates);
+        save_settings(&dir, &UpdateSettings { check_for_updates: true }).unwrap();
+        assert!(load_settings(&dir).check_for_updates);
 
         let m = marker("0.1.0", false, 42);
         write_restart_marker(&dir, &m).unwrap();
@@ -755,15 +752,15 @@ mod tests {
     #[test]
     fn release_picks_the_x64_installer_and_its_digest() {
         let assets = [
-            asset_json("AudioRouter_0.2.0_x64-portable.exe", "null"),
-            asset_json("AudioRouter_0.2.0_x64-setup.exe", &format!("\"sha256:{}\"", DIGEST.to_uppercase())),
+            asset_json("PKAudioRouter_0.2.0_x64-portable.exe", "null"),
+            asset_json("PKAudioRouter_0.2.0_x64-setup.exe", &format!("\"sha256:{}\"", DIGEST.to_uppercase())),
         ]
         .join(",");
         let r = parse_release(&release_json("v0.2.0", &assets)).unwrap();
         assert_eq!(r.version, semver::Version::new(0, 2, 0));
         assert_eq!(r.notes.as_deref(), Some("Fixes."));
         let setup = r.setup.unwrap();
-        assert!(setup.url.ends_with("AudioRouter_0.2.0_x64-setup.exe"));
+        assert!(setup.url.ends_with("PKAudioRouter_0.2.0_x64-setup.exe"));
         assert_eq!(setup.size, 3855750);
         assert_eq!(setup.sha256.as_deref(), Some(DIGEST));
     }

@@ -36,14 +36,14 @@ export type UpdateScenarioName =
 function buildUpdateScenario(name: UpdateScenarioName): UpdateView {
   const base: UpdateView = {
     status: 'idle',
-    currentVersion: '0.1.0',
+    currentVersion: '1.0.0',
     version: null,
     notes: null,
     downloadedPct: null,
     error: null,
     errorDetail: null,
     lastCheckedUnixMs: null,
-    autoCheck: true,
+    autoCheck: false,
     canInstall: true,
     updatedTo: null,
   };
@@ -64,7 +64,7 @@ function buildUpdateScenario(name: UpdateScenarioName): UpdateView {
     view.lastCheckedUnixMs = checked;
   }
   if (['downloading', 'ready', 'available', 'installing'].includes(name)) {
-    view.version = '0.1.1';
+    view.version = '1.0.1';
   }
   if (name === 'downloading') view.downloadedPct = 42;
   if (name === 'available') view.canInstall = false;
@@ -72,11 +72,11 @@ function buildUpdateScenario(name: UpdateScenarioName): UpdateView {
     view.error =
       "Couldn't check for updates. Check your internet connection, then try again.";
     view.errorDetail =
-      'error sending request for url (https://github.com/MaRCoilBRaZ/AudioRouter/releases/latest/download/latest.json)';
+      'error sending request for url (https://github.com/pkpranav-projects/PK-DUAL-AUDIO/releases/latest/download/latest.json)';
   }
   if (name === 'updated') {
-    view.currentVersion = '0.1.1';
-    view.updatedTo = '0.1.1';
+    view.currentVersion = '1.0.1';
+    view.updatedTo = '1.0.1';
   }
   return view;
 }
@@ -321,6 +321,7 @@ function buildScenario(name: ScenarioName): RouterState {
     ...buildScenarioBase(name),
     guardCommsMic: true,
     hideCableWhenOff: true,
+    linkedVolume: true,
   };
   syncProfileDeviceLinks(state);
   return state;
@@ -369,7 +370,7 @@ function onScenarioUserProfiles(): ProfileView[] {
 
 function buildScenarioBase(
   name: ScenarioName,
-): Omit<RouterState, 'guardCommsMic' | 'hideCableWhenOff'> {
+): Omit<RouterState, 'guardCommsMic' | 'hideCableWhenOff' | 'linkedVolume'> {
   const now = Date.now();
   const presets = createBuiltinProfiles();
   switch (name) {
@@ -454,7 +455,7 @@ function buildScenarioBase(
             id: 1,
             kind: 'recovered',
             message:
-              'Audio Router closed unexpectedly last time. Your previous output was restored.',
+              'PK AUDIO ROUTER closed unexpectedly last time. Your previous output was restored.',
             atUnixMs: now - 180_000,
             action: null,
           },
@@ -521,7 +522,7 @@ function buildScenarioBase(
             id: 1,
             kind: 'defaultRestored',
             message:
-              'Windows switched the default output to WH-CH720N. Audio Router set it back to CABLE Input.',
+              'Windows switched the default output to WH-CH720N. PK AUDIO ROUTER set it back to CABLE Input.',
             atUnixMs: now - 120_000,
             deviceId: 'dev-bt',
             action: null,
@@ -556,6 +557,8 @@ export function createMockApi() {
 
   const listeners = new Set<(s: RouterState) => void>();
   let phaseTimer: number | null = null;
+  let isAutostartEnabled = false;
+  let hotkeyEnabled = false;
   const testTimers = new Map<string, number>();
 
   function recomputeCounters() {
@@ -655,13 +658,16 @@ export function createMockApi() {
         throw new Error('Maximum of 10 outputs reached.');
       }
       const [picked] = state.available.splice(idx, 1);
+      const linked = state.linkedVolume
+        ? (state.devices.find((d) => d.included && d.connected) ?? state.devices[0])
+        : undefined;
       state.devices.push({
         id: picked.id,
         name: picked.name,
         kind: picked.kind,
         connected: true,
         included: true,
-        volumePct: 80,
+        volumePct: linked ? linked.volumePct : 80,
         muted: false,
         offsetMs: 0,
         status: state.phase === 'on' ? 'playing' : 'idle',
@@ -710,8 +716,45 @@ export function createMockApi() {
     async setDeviceVolume(deviceId: string, pct: number): Promise<void> {
       const dev = state.devices.find((d) => d.id === deviceId);
       if (!dev) return;
-      dev.volumePct = Math.max(0, Math.min(100, pct));
+      const clamped = Math.max(0, Math.min(100, pct));
+      if (state.linkedVolume) {
+        for (const device of state.devices) {
+          device.volumePct = clamped;
+        }
+      } else {
+        dev.volumePct = clamped;
+      }
       emit();
+    },
+
+    async setLinkedVolume(on: boolean): Promise<void> {
+      state.linkedVolume = on;
+      if (on) {
+        const reference =
+          state.devices.find((d) => d.included && d.connected) ?? state.devices[0];
+        if (reference) {
+          for (const device of state.devices) {
+            device.volumePct = reference.volumePct;
+          }
+        }
+      }
+      emit();
+    },
+
+    async getAutostart(): Promise<boolean> {
+      return isAutostartEnabled;
+    },
+
+    async setAutostart(on: boolean): Promise<void> {
+      isAutostartEnabled = on;
+    },
+
+    async getHotkeyEnabled(): Promise<boolean> {
+      return hotkeyEnabled;
+    },
+
+    async setHotkeyEnabled(on: boolean): Promise<void> {
+      hotkeyEnabled = on;
     },
 
     async setDeviceMuted(deviceId: string, muted: boolean): Promise<void> {
@@ -851,8 +894,8 @@ export function createMockApi() {
 
     async appInfo() {
       return {
-        version: '0.1.0',
-        configDir: 'C:\\Users\\demo\\AppData\\Roaming\\AudioRouter',
+        version: '1.0.0',
+        configDir: 'C:\\Users\\demo\\AppData\\Roaming\\PKAudioRouter',
       };
     },
 

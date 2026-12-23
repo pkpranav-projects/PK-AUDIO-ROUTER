@@ -103,6 +103,8 @@ export interface RouterState {
   notices: Notice[];
   guardCommsMic: boolean;
   hideCableWhenOff: boolean;
+  /** One volume control moves every saved device together. */
+  linkedVolume: boolean;
   profiles: ProfileView[];
 }
 

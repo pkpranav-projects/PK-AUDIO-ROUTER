@@ -1,5 +1,9 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
   <rect x="0" y="0" width="512" height="512" rx="112" fill="#0F1B33"/>
-  <circle id="jack-left" cx="160" cy="256" r="60" fill="#0B1528" stroke="#C9D2DE" stroke-width="32"/>
-  <circle id="jack-right" cx="352" cy="256" r="60" fill="#0B1528" stroke="#C9D2DE" stroke-width="32"/>
+  <path d="M132 258a124 124 0 0 1 248 0" fill="none" stroke="#E6EDF7" stroke-width="34" stroke-linecap="round"/>
+  <rect x="88" y="232" width="76" height="130" rx="38" fill="#4FD1C5"/>
+  <rect x="348" y="232" width="76" height="130" rx="38" fill="#4FD1C5"/>
+  <path d="M214 292h84" stroke="#E6EDF7" stroke-width="20" stroke-linecap="round"/>
+  <circle cx="256" cy="292" r="20" fill="#5BE36B"/>
+  <text x="256" y="462" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="88" font-weight="800" letter-spacing="10" fill="#E6EDF7">PK</text>
 </svg>

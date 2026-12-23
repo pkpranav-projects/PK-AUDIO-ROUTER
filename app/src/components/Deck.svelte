@@ -11,7 +11,9 @@
     included: number;
     devices: DeviceView[];
     master: MasterView;
+    linkedVolume: boolean;
     onToggleEnabled: (nextOn: boolean) => void;
+    onLinkedVolume: (on: boolean) => void;
     onMasterVolume: (pct: number) => void;
     onMasterMuted: (muted: boolean) => void;
     onOpenUrl: (url: string) => void;
@@ -24,7 +26,9 @@
     included,
     devices,
     master,
+    linkedVolume,
     onToggleEnabled,
+    onLinkedVolume,
     onMasterVolume,
     onMasterMuted,
     onOpenUrl,
@@ -132,6 +136,23 @@
         : cable === 'missing'
           ? 'Unavailable — VB-CABLE missing'
           : 'Works while Listen Together is on'}
+    </div>
+
+    <div class="link-row">
+      <label class="master-note link-label" for="link-volume-switch">Link volume</label>
+      <input
+        id="link-volume-switch"
+        class="link-switch"
+        type="checkbox"
+        role="switch"
+        aria-checked={linkedVolume}
+        checked={linkedVolume}
+        aria-label="Link volume across devices"
+        onchange={(e) => onLinkedVolume((e.currentTarget as HTMLInputElement).checked)}
+      />
+    </div>
+    <div class="master-note">
+      {linkedVolume ? 'All devices move together' : 'Each device has its own volume'}
     </div>
   </div>
 </section>
@@ -313,6 +334,54 @@
   .master-note {
     font-size: 13px;
     color: var(--muted);
+  }
+
+  .link-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .link-label {
+    cursor: pointer;
+  }
+
+  .link-switch {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 40px;
+    height: 22px;
+    border-radius: 999px;
+    background: var(--sidebar);
+    border: 1px solid var(--rule);
+    position: relative;
+    margin: 0;
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: background-color var(--snap), border-color var(--snap);
+  }
+
+  .link-switch::after {
+    content: '';
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 16px;
+    height: 16px;
+    border-radius: 999px;
+    background: var(--silver);
+    transition: transform var(--snap), background-color var(--snap);
+  }
+
+  .link-switch:checked {
+    background: var(--on);
+    border-color: var(--on);
+  }
+
+  .link-switch:checked::after {
+    background: var(--sidebar);
+    transform: translateX(18px);
   }
 
   @media (max-width: 1059px) {

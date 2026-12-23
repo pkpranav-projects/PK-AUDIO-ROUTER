@@ -3,8 +3,8 @@
 
 fn main() {
     // `--quit` and `--uninstall-cleanup` come from the installer and must not open the app.
-    if let Some(code) = audio_router_lib::installer_command() {
+    if let Some(code) = pk_audio_router_lib::installer_command() {
         std::process::exit(code);
     }
-    audio_router_lib::run();
+    pk_audio_router_lib::run();
 }

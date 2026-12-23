@@ -11,7 +11,7 @@ use clap::Args;
 
 #[derive(Args)]
 pub struct RouterArgs {
-    /// Directory for config.json, default-backup.json, and logs (default: %APPDATA%\AudioRouter)
+    /// Directory for config.json, default-backup.json, and logs (default: %APPDATA%\PKAudioRouter)
     #[arg(long)]
     config_dir: Option<PathBuf>,
     /// Render device query to add if not already saved (repeatable)

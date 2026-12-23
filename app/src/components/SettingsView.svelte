@@ -8,6 +8,10 @@
     onGuardCommsMic: (on: boolean) => void;
     hideCableWhenOff: boolean;
     onHideCableWhenOff: (on: boolean) => void;
+    autostart: boolean;
+    hotkeyEnabled: boolean;
+    onAutostart: (on: boolean) => void;
+    onHotkeyEnabled: (on: boolean) => void;
     info: AppInfo | null;
     onOpenConfigDir: () => void;
     onOpenUrl: (url: string) => void;
@@ -23,6 +27,10 @@
     onGuardCommsMic,
     hideCableWhenOff,
     onHideCableWhenOff,
+    autostart,
+    hotkeyEnabled,
+    onAutostart,
+    onHotkeyEnabled,
     info,
     onOpenConfigDir,
     onOpenUrl,
@@ -48,7 +56,7 @@
       case 'installing':
         return `Installing version ${version}…`;
       case 'upToDate':
-        return 'Audio Router is up to date.';
+        return 'PK AUDIO ROUTER is up to date.';
       case 'error':
         return v.error ?? 'Could not check for updates.';
       case 'idle':
@@ -122,10 +130,58 @@
     <section class="card" aria-labelledby="sec-windows">
       <h2 id="sec-windows" class="silk">Windows output</h2>
       <p class="body-copy">
-        While Listen Together is on, Windows plays into CABLE Input and Audio
-        Router sends that sound to your devices. When you turn it off, your
-        previous output comes back.
+        While Listen Together is on, Windows plays into CABLE Input and
+        PK AUDIO ROUTER sends that sound to your devices. When you turn it off,
+        your previous output comes back.
       </p>
+    </section>
+
+    <section class="card" aria-labelledby="sec-startup">
+      <h2 id="sec-startup" class="silk">Startup</h2>
+      <div class="row-between">
+        <p class="body-copy setting-copy" id="autostart-desc">
+          Start PK AUDIO ROUTER hidden in the tray when you sign in to Windows.
+        </p>
+        <label class="sw-label">
+          <input
+            type="checkbox"
+            {...({ switch: '' } as Record<string, unknown>)}
+            role="switch"
+            aria-checked={autostart}
+            checked={autostart}
+            aria-label="Start PK AUDIO ROUTER when I sign in"
+            aria-describedby="autostart-desc"
+            onchange={(e) => {
+              const el = e.currentTarget as HTMLInputElement;
+              const next = el.checked;
+              el.checked = autostart;
+              onAutostart(next);
+            }}
+          />
+        </label>
+      </div>
+      <div class="row-between">
+        <p class="body-copy setting-copy" id="hotkey-desc">
+          Press Ctrl+Alt+D to turn Listen Together on or off from any app.
+        </p>
+        <label class="sw-label">
+          <input
+            type="checkbox"
+            {...({ switch: '' } as Record<string, unknown>)}
+            role="switch"
+            aria-checked={hotkeyEnabled}
+            checked={hotkeyEnabled}
+            aria-label="Use Ctrl+Alt+D to toggle Listen Together"
+            aria-describedby="hotkey-desc"
+            onchange={(e) => {
+              const el = e.currentTarget as HTMLInputElement;
+              const next = el.checked;
+              el.checked = hotkeyEnabled;
+              onHotkeyEnabled(next);
+            }}
+          />
+        </label>
+      </div>
     </section>
 
     <section class="card" aria-labelledby="sec-mic">
@@ -197,11 +253,11 @@
       <div class="row-between">
         <p class="body-copy setting-copy" id="update-auto-desc">
           {#if update && !update.canInstall}
-            This is the portable copy, so it can't update itself. Audio Router
+            This is the portable copy, so it can't update itself. PK AUDIO ROUTER
             tells you when a new version is out; install it from the release page
             to get updates automatically.
           {:else}
-            Look for a new version on GitHub when Audio Router starts and once a
+            Look for a new version on GitHub when PK AUDIO ROUTER starts and once a
             day, and download it in the background. It installs only when you
             choose Restart to update.
           {/if}
@@ -211,8 +267,8 @@
             type="checkbox"
             {...({ switch: '' } as Record<string, unknown>)}
             role="switch"
-            aria-checked={update?.autoCheck ?? true}
-            checked={update?.autoCheck ?? true}
+            aria-checked={update?.autoCheck ?? false}
+            checked={update?.autoCheck ?? false}
             disabled={!update}
             aria-label="Check for updates automatically"
             aria-describedby="update-auto-desc"
@@ -235,8 +291,9 @@
     <section class="card" aria-labelledby="sec-about">
       <h2 id="sec-about" class="silk">About</h2>
       <div class="about-body">
-        <div class="about-line">Version {info?.version ?? '0.1.0'}</div>
+        <div class="about-line">Version {info?.version ?? '1.0.0'}</div>
         <div class="about-note">Free software under GPL-3.0</div>
+        <div class="about-note">Based on Audio Router by MaRCoilBRaZ.</div>
         <div>
           <button
             type="button"

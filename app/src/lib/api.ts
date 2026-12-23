@@ -27,17 +27,22 @@ export interface RouterApi {
   setMasterMuted(muted: boolean): Promise<void>;
   setGuardCommsMic(on: boolean): Promise<void>;
   setHideCableWhenOff(on: boolean): Promise<void>;
+  setLinkedVolume(on: boolean): Promise<void>;
   testDevice(deviceId: string): Promise<void>;
   setMetronome(on: boolean): Promise<void>;
   dismissNotice(noticeId: number): Promise<void>;
   setWindowsDefault(deviceId: string): Promise<void>;
   openConfigDir(): Promise<void>;
   appInfo(): Promise<AppInfo>;
+  getAutostart(): Promise<boolean>;
+  setAutostart(on: boolean): Promise<void>;
+  getHotkeyEnabled(): Promise<boolean>;
+  setHotkeyEnabled(on: boolean): Promise<void>;
   onState(cb: (state: RouterState) => void): () => void;
   openExternalUrl(url: string): Promise<void>;
   getUpdateState(): Promise<UpdateView>;
   checkForUpdates(): Promise<UpdateView>;
-  /** Installs the downloaded update; on success Audio Router closes and reopens. */
+  /** Installs the downloaded update; on success PK AUDIO ROUTER closes and reopens. */
   installUpdate(resumeListenTogether: boolean): Promise<void>;
   setAutoUpdateCheck(on: boolean): Promise<void>;
   dismissUpdateNotice(): Promise<void>;
@@ -111,6 +116,7 @@ function createTauriApi(): RouterApi {
     setMasterMuted: (muted) => invoke<void>('set_master_muted', { muted }),
     setGuardCommsMic: (on) => invoke<void>('set_guard_comms_mic', { on }),
     setHideCableWhenOff: (on) => invoke<void>('set_hide_cable_when_off', { on }),
+    setLinkedVolume: (on) => invoke<void>('set_linked_volume', { on }),
     testDevice: (deviceId) => invoke<void>('test_device', { deviceId }),
     setMetronome: (on) => invoke<void>('set_metronome', { on }),
     dismissNotice: (noticeId) => invoke<void>('dismiss_notice', { noticeId }),
@@ -118,6 +124,10 @@ function createTauriApi(): RouterApi {
       invoke<void>('set_windows_default', { deviceId }),
     openConfigDir: () => invoke<void>('open_config_dir'),
     appInfo: () => invoke<AppInfo>('app_info'),
+    getAutostart: () => invoke<boolean>('get_autostart'),
+    setAutostart: (on) => invoke<void>('set_autostart', { on }),
+    getHotkeyEnabled: () => invoke<boolean>('get_hotkey_enabled'),
+    setHotkeyEnabled: (on) => invoke<void>('set_hotkey_enabled', { on }),
     onState: (cb) => subscribe<RouterState>('router-state', cb),
     openExternalUrl: (url) => openUrl(url),
     getUpdateState: () => invoke<UpdateView>('get_update_state'),

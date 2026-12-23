@@ -5,7 +5,7 @@ mod cmd;
 #[derive(Parser)]
 #[command(
     name = "ar-proto",
-    about = "Audio Router Phase 0 WASAPI & endpoint validation CLI"
+    about = "PK AUDIO ROUTER Phase 0 WASAPI & endpoint validation CLI"
 )]
 struct Cli {
     #[command(subcommand)]
@@ -26,7 +26,7 @@ enum Commands {
     Volume(cmd::volume::VolumeArgs),
     /// Route one source simultaneously to 1..10 output devices with drift correction
     Multi(cmd::multi::MultiArgs),
-    /// Run the high-level Audio Router service with hotplug, default switching, and volume follow
+    /// Run the high-level PK AUDIO ROUTER service with hotplug, default switching, and volume follow
     Router(cmd::router::RouterArgs),
     /// Enable, disable, or test-toggle an audio endpoint (Sound control panel Enable/Disable)
     Visibility(cmd::visibility::VisibilityArgs),

@@ -1,3 +1,4 @@
+mod app_settings;
 mod instance;
 mod updates;
 
@@ -7,6 +8,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use ar_router::{Phase, Router, RouterOptions, RouterState, SoundSettings};
 use tauri::image::Image;
+use tauri_plugin_autostart::ManagerExt;
+use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, TrayIcon, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WindowEvent, Wry};
@@ -31,7 +34,7 @@ fn tray_presentation(state: &RouterState) -> TrayPresentation {
         Phase::On => TrayPresentation {
             is_on_icon: true,
             tooltip: format!(
-                "Audio Router — Listen Together on ({} of {})",
+                "PK AUDIO ROUTER — Listen Together on ({} of {})",
                 state.streaming, state.included
             ),
             toggle_label: "Turn Listen Together off",
@@ -39,19 +42,19 @@ fn tray_presentation(state: &RouterState) -> TrayPresentation {
         },
         Phase::Starting => TrayPresentation {
             is_on_icon: true,
-            tooltip: "Audio Router — Starting Listen Together…".to_string(),
+            tooltip: "PK AUDIO ROUTER — Starting Listen Together…".to_string(),
             toggle_label: "Turn Listen Together off",
             toggle_enabled: false,
         },
         Phase::Stopping => TrayPresentation {
             is_on_icon: false,
-            tooltip: "Audio Router — Stopping Listen Together…".to_string(),
+            tooltip: "PK AUDIO ROUTER — Stopping Listen Together…".to_string(),
             toggle_label: "Turn Listen Together on",
             toggle_enabled: false,
         },
         Phase::Off => TrayPresentation {
             is_on_icon: false,
-            tooltip: "Audio Router — Listen Together off".to_string(),
+            tooltip: "PK AUDIO ROUTER — Listen Together off".to_string(),
             toggle_label: "Turn Listen Together on",
             toggle_enabled: true,
         },
@@ -115,7 +118,7 @@ struct AppState {
 }
 
 /// Runs the commands the installer passes (`--quit`, `--uninstall-cleanup`) without opening
-/// the app. Returns the exit code, or `None` to start Audio Router normally.
+/// the app. Returns the exit code, or `None` to start PK AUDIO ROUTER normally.
 pub fn installer_command() -> Option<i32> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let has = |flag: &str| args.iter().any(|a| a == flag);
@@ -127,7 +130,7 @@ pub fn installer_command() -> Option<i32> {
             instance::quit_running_instance(&exe);
         }
         if cleanup && let Err(err) = ar_router::release_for_uninstall(resolve_config_dir()) {
-            eprintln!("Audio Router uninstall cleanup failed: {err:#}");
+            eprintln!("PK AUDIO ROUTER uninstall cleanup failed: {err:#}");
             return Some(1);
         }
         return Some(0);
@@ -157,10 +160,14 @@ struct AppInfo {
 }
 
 fn resolve_config_dir() -> PathBuf {
-    match std::env::var_os("AUDIO_ROUTER_CONFIG_DIR") {
-        Some(val) if !val.is_empty() => PathBuf::from(val),
-        _ => RouterOptions::default().config_dir,
+    for key in ["PK_AUDIO_ROUTER_CONFIG_DIR", "AUDIO_ROUTER_CONFIG_DIR"] {
+        if let Some(val) = std::env::var_os(key)
+            && !val.is_empty()
+        {
+            return PathBuf::from(val);
+        }
     }
+    RouterOptions::default().config_dir
 }
 
 fn show_main_window(app: &AppHandle) {
@@ -168,6 +175,32 @@ fn show_main_window(app: &AppHandle) {
         let _ = window.unminimize();
         let _ = window.show();
         let _ = window.set_focus();
+    }
+    if let Some(state) = app.try_state::<AppState>()
+        && let Ok(router) = &state.router
+    {
+        router.set_window_visible(true);
+    }
+}
+
+/// The opt-in global hotkey that toggles Listen Together (Ctrl+Alt+D).
+fn hotkey_shortcut() -> Shortcut {
+    Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::KeyD)
+}
+
+/// Toggles Listen Together from the tray menu or the global hotkey.
+fn toggle_listen_together(app: &AppHandle) {
+    let Some(state) = app.try_state::<AppState>() else {
+        return;
+    };
+    if let Ok(router) = &state.router {
+        let router = router.clone();
+        let target = !matches!(router.state().phase, Phase::On | Phase::Starting);
+        tauri::async_runtime::spawn_blocking(move || {
+            let _ = router.set_enabled(target);
+        });
+    } else {
+        show_main_window(app);
     }
 }
 
@@ -370,6 +403,63 @@ async fn set_hide_cable_when_off(on: bool, state: State<'_, AppState>) -> Result
 }
 
 #[tauri::command]
+async fn set_linked_volume(on: bool, state: State<'_, AppState>) -> Result<(), String> {
+    let router = router_handle(&state)?;
+    router.set_linked_volume(on);
+    Ok(())
+}
+
+#[tauri::command]
+fn get_autostart(app: AppHandle) -> Result<bool, String> {
+    app.autolaunch()
+        .is_enabled()
+        .map_err(|e| format!("Could not read the startup setting: {e}"))
+}
+
+#[tauri::command]
+fn set_autostart(app: AppHandle, on: bool) -> Result<(), String> {
+    let manager = app.autolaunch();
+    if on {
+        manager
+            .enable()
+            .map_err(|e| format!("Could not enable launch at sign-in: {e}"))
+    } else {
+        manager
+            .disable()
+            .map_err(|e| format!("Could not disable launch at sign-in: {e}"))
+    }
+}
+
+#[tauri::command]
+fn get_hotkey_enabled(app: AppHandle, state: State<'_, AppState>) -> bool {
+    app_settings::load(&state.config_dir).hotkey_enabled
+        && app.global_shortcut().is_registered(hotkey_shortcut())
+}
+
+#[tauri::command]
+fn set_hotkey_enabled(app: AppHandle, on: bool, state: State<'_, AppState>) -> Result<(), String> {
+    let shortcut = hotkey_shortcut();
+    if on {
+        if !app.global_shortcut().is_registered(shortcut.clone()) {
+            app.global_shortcut().register(shortcut.clone()).map_err(|e| {
+                format!("Ctrl+Alt+D is not available: {e}. It may be used by another app.")
+            })?;
+        }
+    } else {
+        let _ = app.global_shortcut().unregister(shortcut.clone());
+    }
+    let mut settings = app_settings::load(&state.config_dir);
+    settings.hotkey_enabled = on;
+    if let Err(err) = app_settings::save(&state.config_dir, &settings) {
+        if on {
+            let _ = app.global_shortcut().unregister(shortcut);
+        }
+        return Err(format!("Could not save the hotkey setting: {err}"));
+    }
+    Ok(())
+}
+
+#[tauri::command]
 async fn test_device(device_id: String, state: State<'_, AppState>) -> Result<(), String> {
     let router = router_handle(&state)?;
     run_blocking_router(router, move |r| r.test_device(&device_id)).await
@@ -451,6 +541,7 @@ async fn dismiss_update_notice(updates: State<'_, Arc<Updates>>) -> Result<(), S
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let hotkey_for_handler = hotkey_shortcut();
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
             if args.iter().any(|a| a == instance::FORWARD_QUIT_ARG) {
@@ -460,12 +551,26 @@ pub fn run() {
             }
         }))
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_autostart::init(
+            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
+            Some(vec!["--hidden"]),
+        ))
+        .plugin(
+            tauri_plugin_global_shortcut::Builder::new()
+                .with_handler(move |app, shortcut, event| {
+                    if shortcut == &hotkey_for_handler && event.state() == ShortcutState::Pressed {
+                        toggle_listen_together(app);
+                    }
+                })
+                .build(),
+        )
         .setup(|app| {
             // `--forward-quit` is only for handing over to a running instance; if that one
             // exited in the meantime there is nothing left to do.
             if std::env::args().any(|a| a == instance::FORWARD_QUIT_ARG) {
                 std::process::exit(0);
             }
+            let start_hidden = std::env::args().any(|a| a == "--hidden");
 
             let icon_off = Image::from_bytes(TRAY_OFF_PNG)?.to_owned();
             let icon_on = Image::from_bytes(TRAY_ON_PNG)?.to_owned();
@@ -474,28 +579,19 @@ pub fn run() {
                 MenuItem::with_id(app, "toggle", "Turn Listen Together on", true, None::<&str>)?;
             let separator = PredefinedMenuItem::separator(app)?;
             let update_item = MenuItem::with_id(app, "update", "Restart to update", true, None::<&str>)?;
-            let show_item = MenuItem::with_id(app, "show", "Show Audio Router", true, None::<&str>)?;
-            let quit_item = MenuItem::with_id(app, "quit", "Quit Audio Router", true, None::<&str>)?;
+            let show_item = MenuItem::with_id(app, "show", "Show PK AUDIO ROUTER", true, None::<&str>)?;
+            let quit_item = MenuItem::with_id(app, "quit", "Quit PK AUDIO ROUTER", true, None::<&str>)?;
 
             let menu = Menu::with_items(app, &[&toggle_item, &separator, &show_item, &quit_item])?;
 
             let tray = TrayIconBuilder::with_id("main-tray")
                 .icon(icon_off.clone())
-                .tooltip("Audio Router — Listen Together off")
+                .tooltip("PK AUDIO ROUTER — Listen Together off")
                 .menu(&menu)
                 .show_menu_on_left_click(false)
                 .on_menu_event(|app, event| match event.id().as_ref() {
                     "toggle" => {
-                        let state = app.state::<AppState>();
-                        if let Ok(router) = &state.router {
-                            let router = router.clone();
-                            let target = !matches!(router.state().phase, Phase::On | Phase::Starting);
-                            tauri::async_runtime::spawn_blocking(move || {
-                                let _ = router.set_enabled(target);
-                            });
-                        } else {
-                            show_main_window(app);
-                        }
+                        toggle_listen_together(app);
                     }
                     "show" => {
                         show_main_window(app);
@@ -532,6 +628,7 @@ pub fn run() {
             });
 
             let config_dir = resolve_config_dir();
+            let app_settings_dir = config_dir.clone();
             let opts = RouterOptions {
                 config_dir: config_dir.clone(),
                 ..Default::default()
@@ -551,7 +648,7 @@ pub fn run() {
                     let _ = app_handle.run_on_main_thread(move || tray.update(&state));
                 }),
             )
-            .map_err(|e| format!("Failed to start Audio Router: {e:#}"));
+            .map_err(|e| format!("Failed to start PK AUDIO ROUTER: {e:#}"));
 
             if let Ok(ref r) = router {
                 let initial = r.state();
@@ -598,12 +695,35 @@ pub fn run() {
             }
             updates.start_schedule();
             app.manage(updates);
+
+            let shortcut = hotkey_shortcut();
+            if app_settings::load(&app_settings_dir).hotkey_enabled
+                && let Err(err) = app.global_shortcut().register(shortcut)
+            {
+                eprintln!("PK AUDIO ROUTER could not register Ctrl+Alt+D: {err}");
+            }
+
+            if start_hidden {
+                if let Some(state) = app.try_state::<AppState>()
+                    && let Ok(router) = &state.router
+                {
+                    router.set_window_visible(false);
+                }
+            } else {
+                show_main_window(app.handle());
+            }
             Ok(())
         })
         .on_window_event(|window, event| {
             if let WindowEvent::CloseRequested { api, .. } = event {
                 api.prevent_close();
                 let _ = window.hide();
+                let app = window.app_handle();
+                if let Some(state) = app.try_state::<AppState>()
+                    && let Ok(router) = &state.router
+                {
+                    router.set_window_visible(false);
+                }
             }
         })
         .invoke_handler(tauri::generate_handler![
@@ -628,12 +748,17 @@ pub fn run() {
             set_master_muted,
             set_guard_comms_mic,
             set_hide_cable_when_off,
+            set_linked_volume,
             test_device,
             set_metronome,
             dismiss_notice,
             set_windows_default,
             open_config_dir,
             app_info,
+            get_autostart,
+            set_autostart,
+            get_hotkey_enabled,
+            set_hotkey_enabled,
             get_update_state,
             check_for_updates,
             install_update,
@@ -641,7 +766,7 @@ pub fn run() {
             dismiss_update_notice
         ])
         .build(tauri::generate_context!())
-        .expect("error while building Audio Router");
+        .expect("error while building PK AUDIO ROUTER");
 
     app.run(|app_handle, event| {
         if let RunEvent::Exit = event {
@@ -675,6 +800,7 @@ mod tests {
             notices: vec![],
             guard_comms_mic: true,
             hide_cable_when_off: true,
+            linked_volume: true,
             profiles: vec![],
         }
     }
@@ -683,13 +809,13 @@ mod tests {
     fn tray_presentation_matches_phase() {
         let off = tray_presentation(&sample_state(Phase::Off, 0, 3));
         assert!(!off.is_on_icon);
-        assert_eq!(off.tooltip, "Audio Router — Listen Together off");
+        assert_eq!(off.tooltip, "PK AUDIO ROUTER — Listen Together off");
         assert_eq!(off.toggle_label, "Turn Listen Together on");
         assert!(off.toggle_enabled);
 
         let on = tray_presentation(&sample_state(Phase::On, 2, 3));
         assert!(on.is_on_icon);
-        assert_eq!(on.tooltip, "Audio Router — Listen Together on (2 of 3)");
+        assert_eq!(on.tooltip, "PK AUDIO ROUTER — Listen Together on (2 of 3)");
         assert_eq!(on.toggle_label, "Turn Listen Together off");
         assert!(on.toggle_enabled);
 
@@ -744,10 +870,10 @@ mod tests {
     fn app_info_serializes_camel_case() {
         let info = AppInfo {
             version: "0.1.0".to_string(),
-            config_dir: "C:\\AudioRouter".to_string(),
+            config_dir: "C:\\PKAudioRouter".to_string(),
         };
         let json = serde_json::to_string(&info).unwrap();
         assert!(json.contains("\"version\":\"0.1.0\""));
-        assert!(json.contains("\"configDir\":\"C:\\\\AudioRouter\""));
+        assert!(json.contains("\"configDir\":\"C:\\\\PKAudioRouter\""));
     }
 }

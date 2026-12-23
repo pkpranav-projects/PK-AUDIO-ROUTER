@@ -21,6 +21,9 @@ static TMP_SEQ: AtomicU64 = AtomicU64::new(0);
 pub struct RouterConfig {
     pub version: u32,
     pub devices: Vec<SavedDevice>,
+    /// One device volume control moves every saved device together.
+    #[serde(default = "default_true")]
+    pub linked_volume: bool,
     /// Switch the communications microphone back when a Bluetooth device takes it on connect.
     #[serde(default = "default_true")]
     pub guard_comms_mic: bool,
@@ -53,6 +56,7 @@ impl Default for RouterConfig {
         Self {
             version: CONFIG_VERSION,
             devices: Vec::new(),
+            linked_volume: true,
             guard_comms_mic: true,
             hide_cable_when_off: true,
             cable_volume_hint: None,
@@ -251,6 +255,7 @@ fn parse_and_sanitize_config(raw: &str) -> anyhow::Result<RouterConfig> {
     let mut cfg = RouterConfig {
         version: CONFIG_VERSION,
         devices,
+        linked_volume: parsed.linked_volume,
         guard_comms_mic: parsed.guard_comms_mic,
         hide_cable_when_off: parsed.hide_cable_when_off,
         cable_volume_hint: parsed
@@ -421,6 +426,7 @@ mod tests {
                     },
                 },
             ],
+            linked_volume: false,
             guard_comms_mic: false,
             hide_cable_when_off: false,
             cable_volume_hint: Some(CableVolumeHint {
@@ -443,6 +449,7 @@ mod tests {
         let raw = fs::read_to_string(config_path(&dir)).unwrap();
         assert!(raw.contains("\"volumePct\""));
         assert!(raw.contains("\"offsetMs\""));
+        assert!(raw.contains("\"linkedVolume\": false"));
         assert!(raw.contains("\"guardCommsMic\": false"));
         assert!(raw.contains("\"hideCableWhenOff\": false"));
         assert!(raw.contains("\"cableVolumeHint\""));
@@ -479,6 +486,7 @@ mod tests {
         fs::write(config_path(&dir), br#"{"version":1,"devices":[]}"#).unwrap();
         let res = load_config(&dir, 1_700_000_999).unwrap();
         assert_eq!(res.damaged_backup_name, None);
+        assert!(res.config.linked_volume);
         assert!(res.config.guard_comms_mic);
         assert!(res.config.hide_cable_when_off);
         assert_eq!(res.config.cable_volume_hint, None);

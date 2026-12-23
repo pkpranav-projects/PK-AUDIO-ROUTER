@@ -20,7 +20,7 @@
 
 <aside class="sidebar">
   <div class="top">
-    <div class="brand">Audio Router</div>
+    <div class="brand">PK AUDIO ROUTER</div>
     <nav aria-label="Primary">
       <ul class="nav-list">
         {#each items as item (item.id)}
@@ -66,9 +66,10 @@
 
   .brand {
     margin: 0 0 24px;
-    font-size: 15px;
+    font-size: 14px;
     font-weight: 700;
-    letter-spacing: 0.04em;
+    letter-spacing: 0.02em;
+    line-height: 1.25;
     color: var(--ink);
   }
 

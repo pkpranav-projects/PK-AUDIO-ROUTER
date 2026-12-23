@@ -26,6 +26,7 @@
     notices: [],
     guardCommsMic: true,
     hideCableWhenOff: true,
+    linkedVolume: true,
     profiles: [],
   };
 
@@ -49,8 +50,10 @@
   let liveAnnouncement = $state('');
   let update = $state<UpdateView | null>(null);
   let updateConfirmOpen = $state(mockUi.dialogUpdate);
-  /** Update version the user dismissed with "Remind me later" (until Audio Router restarts). */
+  /** Update version the user dismissed with "Remind me later" (until PK AUDIO ROUTER restarts). */
   let updateLaterVersion = $state<string | null>(null);
+  let autostart = $state(false);
+  let hotkeyEnabled = $state(false);
 
   function listenTogetherActive(): boolean {
     return routerState.phase === 'on' || routerState.phase === 'starting';
@@ -162,6 +165,24 @@
         // Non-fatal; fallback version remains visible in Settings.
       });
 
+    void api
+      .getAutostart()
+      .then((value) => {
+        autostart = value;
+      })
+      .catch(() => {
+        // Non-fatal; the Startup switch stays off.
+      });
+
+    void api
+      .getHotkeyEnabled()
+      .then((value) => {
+        hotkeyEnabled = value;
+      })
+      .catch(() => {
+        // Non-fatal; the hotkey switch stays off.
+      });
+
     const unlistenUpdate = api.onUpdateState((next) => {
       update = next;
     });
@@ -215,9 +236,11 @@
             included={routerState.included}
             devices={routerState.devices}
             master={routerState.master}
+            linkedVolume={routerState.linkedVolume}
             onToggleEnabled={(nextOn) => runAction(() => api.setEnabled(nextOn))}
             onMasterVolume={(pct) => runAction(() => api.setMasterVolume(pct))}
             onMasterMuted={(muted) => runAction(() => api.setMasterMuted(muted))}
+            onLinkedVolume={(on) => runAction(() => api.setLinkedVolume(on))}
             onOpenUrl={(url) => runAction(() => api.openExternalUrl(url))}
           />
 
@@ -266,8 +289,8 @@
         {#if routerState.devices.length === 0}
           <section class="empty-panel" aria-label="No saved devices">
             <p class="empty-copy">
-              Add the headphones and speakers you want to play together. Audio
-              Router remembers them.
+              Add the headphones and speakers you want to play together.
+              PK AUDIO ROUTER remembers them.
             </p>
             <button
               type="button"
@@ -374,6 +397,18 @@
             hideCableWhenOff={routerState.hideCableWhenOff}
             onHideCableWhenOff={(on) => runAction(() => api.setHideCableWhenOff(on))}
             onGuardCommsMic={(on) => runAction(() => api.setGuardCommsMic(on))}
+            autostart={autostart}
+            hotkeyEnabled={hotkeyEnabled}
+            onAutostart={(on) =>
+              runAction(async () => {
+                await api.setAutostart(on);
+                autostart = on;
+              })}
+            onHotkeyEnabled={(on) =>
+              runAction(async () => {
+                await api.setHotkeyEnabled(on);
+                hotkeyEnabled = on;
+              })}
             {info}
             onOpenConfigDir={() => runAction(() => api.openConfigDir())}
             onOpenUrl={(url) => runAction(() => api.openExternalUrl(url))}

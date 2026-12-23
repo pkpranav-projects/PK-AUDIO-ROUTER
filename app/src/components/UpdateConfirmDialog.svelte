@@ -68,9 +68,9 @@
 >
   <h1 id="update-confirm-title" class="dialog-title">Restart to update?</h1>
   <p id="update-confirm-desc" class="dialog-copy">
-    Listen Together stops for a few seconds while Audio Router installs
-    {version ? `version ${version}` : 'the update'}. It turns back on when Audio
-    Router reopens.
+    Listen Together stops for a few seconds while PK AUDIO ROUTER installs
+    {version ? `version ${version}` : 'the update'}. It turns back on when
+    PK AUDIO ROUTER reopens.
   </p>
   <div class="dialog-foot">
     <button

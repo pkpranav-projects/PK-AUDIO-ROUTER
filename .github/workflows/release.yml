@@ -1,9 +1,9 @@
 name: Release
 
-# Pushing a tag like v0.1.0 builds Audio Router and publishes a GitHub release with:
-#   AudioRouter_<version>_x64-setup.exe      installer; installed copies update themselves
+# Pushing a tag like v1.0.0 builds PK AUDIO ROUTER and publishes a GitHub release with:
+#   PK-AUDIO-ROUTER_<version>_x64-setup.exe   installer; installed copies update themselves
 #                                            with this file (found through the GitHub API)
-#   AudioRouter_<version>_x64-portable.exe   portable copy (no installer, no self-update)
+#   PKAudioRouter_<version>_x64-portable.exe  portable copy (no installer, no self-update)
 # No signing key is needed: updates are checked against the SHA-256 GitHub publishes.
 # The tag must match "version" in app/src-tauri/tauri.conf.json.
 
@@ -64,12 +64,12 @@ jobs:
         with:
           projectPath: app
           tagName: ${{ github.ref_name }}
-          releaseName: Audio Router ${{ github.ref_name }}
+          releaseName: PK AUDIO ROUTER ${{ github.ref_name }}
           releaseBody: ${{ steps.notes.outputs.body }}
           generateReleaseNotes: true
           releaseDraft: false
           prerelease: false
-          releaseAssetNamePattern: "AudioRouter_[version]_[arch][setup][ext]"
+          releaseAssetNamePattern: "PK-AUDIO-ROUTER_[version]_[arch][setup][ext]"
           # The app finds updates through the GitHub API, not tauri-plugin-updater.
           uploadUpdaterJson: false
 
@@ -78,6 +78,6 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          $name = "AudioRouter_${{ steps.version.outputs.version }}_x64-portable.exe"
-          Copy-Item target/release/audio-router.exe $name
+          $name = "PKAudioRouter_${{ steps.version.outputs.version }}_x64-portable.exe"
+          Copy-Item target/release/pk-audio-router.exe $name
           gh release upload "${{ github.ref_name }}" $name --clobber

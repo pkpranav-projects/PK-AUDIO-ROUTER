@@ -121,12 +121,12 @@ pub struct BackupEntry {
     pub name: String,
 }
 
-/// Returns `%APPDATA%\AudioRouter\proto-default-backup.json`.
+/// Returns `%APPDATA%\PKAudioRouter\proto-default-backup.json`.
 pub fn backup_path() -> PathBuf {
     let base = std::env::var_os("APPDATA")
         .map(PathBuf::from)
         .unwrap_or_else(std::env::temp_dir);
-    base.join("AudioRouter").join("proto-default-backup.json")
+    base.join("PKAudioRouter").join("proto-default-backup.json")
 }
 
 /// Saves the current default render endpoints if no backup file exists yet.

@@ -1,5 +1,5 @@
 //! Commands the Windows installer runs (`--quit`, `--uninstall-cleanup`), and finding the
-//! Audio Router instance that is already running.
+//! PK AUDIO ROUTER instance that is already running.
 
 use std::path::Path;
 use std::process::Command;
@@ -12,7 +12,7 @@ use windows::core::PCWSTR;
 
 /// Must match `identifier` in tauri.conf.json: tauri-plugin-single-instance names its
 /// message window after it (class `{identifier}-sic`, title `{identifier}-siw`).
-pub const APP_IDENTIFIER: &str = "io.github.marcoilbraz.audiorouter";
+pub const APP_IDENTIFIER: &str = "com.pkpranav.pkaudiorouter";
 
 /// Closes the running instance the way Quit in the tray does (Listen Together off, previous
 /// Windows output back) and waits for it to exit. The installer runs it before replacing files.
@@ -30,7 +30,7 @@ fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
 }
 
-/// Process ID of the running Audio Router instance, found through the message window of
+/// Process ID of the running PK AUDIO ROUTER instance, found through the message window of
 /// tauri-plugin-single-instance. Any copy counts, installed or portable.
 pub fn running_instance_pid() -> Option<u32> {
     let class = wide(&format!("{APP_IDENTIFIER}-sic"));

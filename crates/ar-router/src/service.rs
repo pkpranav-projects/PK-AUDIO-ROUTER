@@ -61,11 +61,11 @@ const MAX_NOTICES: usize = 5;
 
 const MSG_CABLE_MISSING: &str = "VB-CABLE is not installed. Install it from vb-audio.com/Cable, then turn Listen Together on again.";
 const MSG_RECOVERED: &str =
-    "Audio Router closed unexpectedly last time. Your previous output was restored.";
+    "PK AUDIO ROUTER closed unexpectedly last time. Your previous output was restored.";
 const MSG_DEFAULT_ON_CABLE: &str =
     "Windows is sending sound to CABLE Input, which plays nowhere while Listen Together is off.";
 const MSG_ANTI_FIGHT: &str =
-    "Windows keeps changing the default output. Audio Router stopped switching it back.";
+    "Windows keeps changing the default output. PK AUDIO ROUTER stopped switching it back.";
 const MSG_METRONOME_OFF: &str = "Turn Listen Together on first.";
 const MSG_CABLE_DISABLED: &str =
     "VB-CABLE was turned off in Windows Sound settings, so Listen Together stopped.";
@@ -94,6 +94,8 @@ pub enum ServiceCmd {
     SetMasterMuted(bool),
     SetGuardCommsMic(bool),
     SetHideCableWhenOff(bool),
+    SetLinkedVolume(bool),
+    SetWindowVisible(bool),
     TestDevice(String, mpsc::SyncSender<anyhow::Result<()>>),
     SetMetronome(bool, mpsc::SyncSender<anyhow::Result<()>>),
     DismissNotice(u64),
@@ -149,6 +151,8 @@ struct ServiceRuntime {
     phase: Phase,
     config: RouterConfig,
     config_dirty_at: Option<Instant>,
+    /// False while the main window is hidden (e.g. in the tray), so polling can park when off.
+    window_visible: bool,
 
     active_render: Vec<ActiveRenderInfo>,
     cached_kinds: HashMap<String, DeviceKind>,
@@ -231,6 +235,7 @@ pub fn spawn_service(
         notices: Vec::new(),
         guard_comms_mic: true,
         hide_cable_when_off: true,
+        linked_volume: true,
         profiles: Vec::new(),
     };
     let shared_state = Arc::new(Mutex::new(initial_placeholder));
@@ -376,6 +381,7 @@ impl ServiceRuntime {
             notices: Vec::new(),
             guard_comms_mic: true,
             hide_cable_when_off: true,
+            linked_volume: true,
             profiles: Vec::new(),
         };
 
@@ -390,6 +396,7 @@ impl ServiceRuntime {
             phase: Phase::Off,
             config,
             config_dirty_at: None,
+            window_visible: true,
             active_render: Vec::new(),
             cached_kinds: HashMap::new(),
             cable_render_id: None,
@@ -447,7 +454,7 @@ impl ServiceRuntime {
             rt.recover_from_crash_if_needed();
         }
         if rt.opts.prepare_uninstall {
-            // Leave VB-CABLE usable by other apps once Audio Router is gone.
+            // Leave VB-CABLE usable by other apps once PK AUDIO ROUTER is gone.
             if let Err(err) = rt.show_cable_endpoints(true) {
                 rt.logger
                     .error(&format!("Failed to turn VB-CABLE back on for uninstall: {err:#}"));
@@ -472,24 +479,38 @@ impl ServiceRuntime {
 
     fn run_loop(&mut self, event_rx: &mpsc::Receiver<ServiceEvent>) {
         while !self.shutdown_requested {
-            let timeout = self.next_wait_duration();
-            match event_rx.recv_timeout(timeout) {
-                Ok(ev) => {
-                    self.handle_event(ev);
-                    while !self.shutdown_requested {
-                        match event_rx.try_recv() {
-                            Ok(more) => self.handle_event(more),
-                            Err(_) => break,
-                        }
+            let got_event = match self.next_wait_duration() {
+                Some(timeout) => match event_rx.recv_timeout(timeout) {
+                    Ok(ev) => {
+                        self.handle_event(ev);
+                        true
+                    }
+                    Err(mpsc::RecvTimeoutError::Timeout) => false,
+                    Err(mpsc::RecvTimeoutError::Disconnected) => {
+                        self.shutdown_requested = true;
+                        break;
+                    }
+                },
+                // Hidden with Listen Together off: sleep until a command or tray click wakes us.
+                None => match event_rx.recv() {
+                    Ok(ev) => {
+                        self.handle_event(ev);
+                        true
+                    }
+                    Err(_) => {
+                        self.shutdown_requested = true;
+                        break;
+                    }
+                },
+            };
+            if got_event {
+                while !self.shutdown_requested {
+                    match event_rx.try_recv() {
+                        Ok(more) => self.handle_event(more),
+                        Err(_) => break,
                     }
                 }
-                Err(mpsc::RecvTimeoutError::Timeout) => {}
-                Err(mpsc::RecvTimeoutError::Disconnected) => {
-                    self.shutdown_requested = true;
-                    break;
-                }
             }
-
             if self.shutdown_requested {
                 break;
             }
@@ -497,7 +518,10 @@ impl ServiceRuntime {
         }
     }
 
-    fn next_wait_duration(&self) -> Duration {
+    fn next_wait_duration(&self) -> Option<Duration> {
+        if !self.window_visible && self.phase == Phase::Off {
+            return None;
+        }
         let now = Instant::now();
         let mut deadline = self.next_master_poll;
 
@@ -519,7 +543,7 @@ impl ServiceRuntime {
             deadline = deadline.min(d);
         }
 
-        deadline.saturating_duration_since(now)
+        Some(deadline.saturating_duration_since(now))
     }
 
     fn needs_fast_engine_poll(&self) -> bool {
@@ -539,6 +563,13 @@ impl ServiceRuntime {
 
     fn run_periodic_tasks(&mut self) {
         let now = Instant::now();
+
+        if !self.window_visible && self.phase == Phase::Off {
+            if self.config_dirty_at.is_some() {
+                self.flush_config();
+            }
+            return;
+        }
 
         if now >= self.next_master_poll {
             self.poll_master_volume();
@@ -704,6 +735,22 @@ impl ServiceRuntime {
                         None,
                         None,
                     );
+                }
+            }
+            ServiceCmd::SetLinkedVolume(on) => {
+                self.set_linked_volume(on);
+            }
+            ServiceCmd::SetWindowVisible(visible) => {
+                if self.window_visible != visible {
+                    self.window_visible = visible;
+                    if visible {
+                        let now = Instant::now();
+                        self.next_master_poll = now;
+                        self.next_battery_poll =
+                            self.next_battery_poll.min(now + BATTERY_POLL_INTERVAL);
+                    }
+                    self.logger
+                        .info(&format!("Main window visibility set to {visible}"));
                 }
             }
             ServiceCmd::TestDevice(device_id, reply) => {
@@ -1468,7 +1515,7 @@ impl ServiceRuntime {
             return false;
         }
         self.logger.warn(
-            "VB-CABLE was disabled outside Audio Router while on; turning Listen Together off",
+            "VB-CABLE was disabled outside PK AUDIO ROUTER while on; turning Listen Together off",
         );
         self.notices.retain(|n| n.message != MSG_CABLE_DISABLED);
         self.push_notice(NoticeKind::Error, MSG_CABLE_DISABLED.to_string(), None, None);
@@ -1632,7 +1679,7 @@ impl ServiceRuntime {
                     .error(&format!("Crash recovery failed: {err:#}"));
                 self.push_notice(
                     NoticeKind::Error,
-                    format!("Audio Router could not restore your previous output after a crash: {err:#}"),
+                    format!("PK AUDIO ROUTER could not restore your previous output after a crash: {err:#}"),
                     None,
                     None,
                 );
@@ -1823,7 +1870,7 @@ impl ServiceRuntime {
                     .filter(|id| self.config.devices.iter().any(|d| d.id == *id))
                     .map(str::to_string);
                 let msg = format!(
-                    "Windows switched the default output to {stolen_name}. Audio Router set it back to CABLE Input."
+                    "Windows switched the default output to {stolen_name}. PK AUDIO ROUTER set it back to CABLE Input."
                 );
                 self.push_notice(NoticeKind::DefaultRestored, msg, saved_stolen_id, None);
             }
@@ -2184,11 +2231,17 @@ impl ServiceRuntime {
             anyhow::bail!("cannot add VB-CABLE render endpoint as an output");
         }
 
+        let added_id = dev.id.clone();
+        let seeded_volume = if self.config.linked_volume {
+            self.linked_volume_level()
+        } else {
+            None
+        };
         self.config.devices.push(SavedDevice {
-            id: dev.id.clone(),
+            id: added_id.clone(),
             name: dev.name.clone(),
             included: true,
-            volume_pct: 100.0,
+            volume_pct: seeded_volume.unwrap_or(100.0),
             offset_ms: 0.0,
             muted: false,
             sound: DeviceSound::default(),
@@ -2196,6 +2249,9 @@ impl ServiceRuntime {
         let added_name = dev.name.clone();
         self.mark_config_dirty();
         self.rebind_device_endpoints();
+        if let Some(level) = seeded_volume {
+            let _ = self.set_one_device_volume(&added_id, level);
+        }
         self.poll_device_volumes();
         self.logger
             .info(&format!("Device saved: {added_name} ({device_id})"));
@@ -2267,7 +2323,33 @@ impl ServiceRuntime {
         if !pct.is_finite() {
             return;
         }
-        let clamped = pct.clamp(0.0, 100.0);
+        if !self.config.devices.iter().any(|d| d.id == device_id) {
+            return;
+        }
+        let clamped = normalize_zero_f32(pct.clamp(0.0, 100.0));
+        if self.config.linked_volume {
+            let ids: Vec<String> = self
+                .config
+                .devices
+                .iter()
+                .map(|d| d.id.clone())
+                .collect();
+            let mut config_changed = false;
+            for id in ids {
+                config_changed |= self.set_one_device_volume(&id, clamped);
+            }
+            if config_changed {
+                self.mark_config_dirty();
+            }
+        } else if self.set_one_device_volume(device_id, clamped) {
+            self.mark_config_dirty();
+        }
+    }
+
+    /// Applies one device's volume: the bound Windows endpoint when present (plus the saved
+    /// fallback and engine gain so defaults stay in step). Returns `true` if saved config changed.
+    fn set_one_device_volume(&mut self, device_id: &str, clamped: f32) -> bool {
+        let mut config_changed = false;
         if let Some(ep) = self.device_eps.get(device_id) {
             // Windows volume is in charge: it stays as set after the router or app stops.
             match ep.set_scalar(clamped / 100.0) {
@@ -2279,17 +2361,53 @@ impl ServiceRuntime {
                     "Failed setting Windows volume of {device_id}: {err:#}"
                 )),
             }
-            return;
         }
-        if let Some(dev) = self.config.devices.iter_mut().find(|d| d.id == device_id) {
+        if let Some(dev) = self.config.devices.iter_mut().find(|d| d.id == device_id)
+            && dev.volume_pct != clamped
+        {
             dev.volume_pct = clamped;
-            self.mark_config_dirty();
+            config_changed = true;
         }
         if let Some(out_id) = self.find_engine_output_id(device_id)
             && let Some(eng) = &self.engine
         {
-            eng.set_output_volume_pct(out_id, clamped);
+            eng.set_output_volume_pct(out_id, self.internal_volume_pct(device_id));
         }
+        config_changed
+    }
+
+    /// Copies one volume level to every saved device when linked volume turns on.
+    fn set_linked_volume(&mut self, on: bool) {
+        if self.config.linked_volume == on {
+            return;
+        }
+        self.config.linked_volume = on;
+        self.mark_config_dirty();
+        if on
+            && let Some(level) = self.linked_volume_level()
+        {
+            let ids: Vec<String> = self
+                .config
+                .devices
+                .iter()
+                .map(|d| d.id.clone())
+                .collect();
+            for id in ids {
+                let _ = self.set_one_device_volume(&id, level);
+            }
+        }
+        self.logger.info(&format!("Linked volume set to {on}"));
+    }
+
+    /// Reference volume for linked mode: the first included, connected device.
+    fn linked_volume_level(&self) -> Option<f32> {
+        let connected: HashSet<String> = self
+            .active_render
+            .iter()
+            .filter(|a| !a.is_cable)
+            .map(|a| a.id.clone())
+            .collect();
+        crate::logic::linked_volume_level(&self.config.devices, &connected, &self.device_win_vol)
     }
 
     fn set_device_muted(&mut self, device_id: &str, muted: bool) {
@@ -2719,6 +2837,7 @@ impl ServiceRuntime {
             notices: self.notices.clone(),
             guard_comms_mic: self.config.guard_comms_mic,
             hide_cable_when_off: self.config.hide_cable_when_off,
+            linked_volume: self.config.linked_volume,
             profiles: profiles::profile_views(&self.config),
         }
     }

@@ -25,25 +25,25 @@
     if (!view) return null;
     const version = view.version ?? '';
     if (view.status === 'installing') {
-      return { message: `Installing Audio Router ${version}…`, action: null, dismiss: null };
+      return { message: `Installing PK AUDIO ROUTER ${version}…`, action: null, dismiss: null };
     }
     if (view.status === 'ready' && view.version !== laterVersion) {
       return {
-        message: `Audio Router ${version} is ready to install.`,
+        message: `PK AUDIO ROUTER ${version} is ready to install.`,
         action: 'install',
         dismiss: 'later',
       };
     }
     if (view.status === 'available' && !view.canInstall && view.version !== laterVersion) {
       return {
-        message: `Audio Router ${version} is available.`,
+        message: `PK AUDIO ROUTER ${version} is available.`,
         action: 'download',
         dismiss: 'later',
       };
     }
     if (view.updatedTo) {
       return {
-        message: `Audio Router was updated to ${view.updatedTo}.`,
+        message: `PK AUDIO ROUTER was updated to ${view.updatedTo}.`,
         action: null,
         dismiss: 'updated',
       };

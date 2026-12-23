@@ -44,6 +44,25 @@ pub fn derive_device_kind(enumerator: Option<&str>, form_factor: Option<u32>) ->
     }
 }
 
+/// Volume level to copy when linked volume is switched on: the first included, connected
+/// device's live Windows volume (or its saved fallback volume when no handle exists).
+pub fn linked_volume_level(
+    devices: &[SavedDevice],
+    connected: &HashSet<String>,
+    device_win_vol: &HashMap<String, f32>,
+) -> Option<f32> {
+    devices
+        .iter()
+        .find(|d| d.included && connected.contains(&d.id))
+        .map(|d| {
+            device_win_vol
+                .get(&d.id)
+                .copied()
+                .unwrap_or(d.volume_pct)
+                .clamp(0.0, 100.0)
+        })
+}
+
 /// Returns `true` if the render endpoint belongs to VB-CABLE (including `CABLE In 16ch`).
 pub fn is_cable_render_device(
     dev_id: &str,
@@ -535,6 +554,34 @@ mod tests {
         assert_eq!(d, CommsMicDecision::Remember);
         let d = decide_comms_mic("nv", DeviceKind::Virtual, None, false, true, None);
         assert_eq!(d, CommsMicDecision::Remember);
+    }
+
+    #[test]
+    fn linked_volume_level_uses_first_included_connected_device() {
+        let devices = vec![
+            saved_dev("excluded", "Excluded", false),
+            saved_dev("offline", "Offline", true),
+            saved_dev("online", "Online", true),
+            saved_dev("second", "Second", true),
+        ];
+        let connected: HashSet<String> = ["online", "second"]
+            .into_iter()
+            .map(str::to_string)
+            .collect();
+        let win = HashMap::from([("online".to_string(), 64.0)]);
+        assert_eq!(linked_volume_level(&devices, &connected, &win), Some(64.0));
+
+        // No live Windows value: falls back to the saved volume.
+        let only_second = vec![saved_dev("second", "Second", true)];
+        let empty_win = HashMap::new();
+        assert_eq!(
+            linked_volume_level(&only_second, &connected, &empty_win),
+            Some(100.0)
+        );
+
+        // Nothing included and connected.
+        let none: HashSet<String> = HashSet::new();
+        assert_eq!(linked_volume_level(&devices, &none, &win), None);
     }
 
     fn desired(id: &str) -> DesiredOutput {

@@ -1,4 +1,4 @@
-//! High-level Audio Router orchestration service sitting between `ar-engine` and UI/CLI callers.
+//! High-level PK AUDIO ROUTER orchestration service sitting between `ar-engine` and UI/CLI callers.
 
 mod battery;
 mod config;
@@ -81,7 +81,7 @@ impl Drop for RouterInner {
     }
 }
 
-/// Thread-safe handle to the running Audio Router service.
+/// Thread-safe handle to the running PK AUDIO ROUTER service.
 ///
 /// The `on_change` callback passed to [`Router::start`] runs on the internal service thread
 /// whenever [`RouterState`] changes (`PartialEq`). It **must not** call blocking [`Router`]
@@ -176,6 +176,22 @@ impl Router {
         let _ = self.inner.tx.send(ServiceEvent::Cmd(
             ServiceCmd::SetDeviceOffset(device_id.to_string(), offset_ms),
         ));
+    }
+
+    /// Queues the linked-volume setting; when on, changing one device's volume changes all.
+    pub fn set_linked_volume(&self, on: bool) {
+        let _ = self
+            .inner
+            .tx
+            .send(ServiceEvent::Cmd(ServiceCmd::SetLinkedVolume(on)));
+    }
+
+    /// Queues a window-visibility change so the service can park its polling while hidden/off.
+    pub fn set_window_visible(&self, visible: bool) {
+        let _ = self
+            .inner
+            .tx
+            .send(ServiceEvent::Cmd(ServiceCmd::SetWindowVisible(visible)));
     }
 
     /// Queues a per-device sound settings update (EQ, preamp, balance) and returns immediately.
@@ -325,11 +341,11 @@ impl Router {
     }
 }
 
-/// Puts Windows audio back the way it was before Audio Router, for the uninstaller.
+/// Puts Windows audio back the way it was before PK AUDIO ROUTER, for the uninstaller.
 ///
 /// Restores the previous default output if a crash left `default-backup.json` behind, then
-/// turns every VB-CABLE endpoint back on (Audio Router hides them while Listen Together is off
-/// and after Quit). Saved settings are not touched. Call it only when no other Audio Router
+/// turns every VB-CABLE endpoint back on (PK AUDIO ROUTER hides them while Listen Together is off
+/// and after Quit). Saved settings are not touched. Call it only when no other PK AUDIO ROUTER
 /// instance is running.
 pub fn release_for_uninstall(config_dir: std::path::PathBuf) -> anyhow::Result<()> {
     let opts = RouterOptions {
@@ -398,6 +414,7 @@ mod tests {
             }],
             guard_comms_mic: true,
             hide_cable_when_off: true,
+            linked_volume: true,
             profiles: vec![ProfileView {
                 id: "preset:flat".to_string(),
                 name: "Flat".to_string(),
@@ -421,6 +438,7 @@ mod tests {
         assert!(json.contains("\"deviceId\":\"dev-3\""), "json={json}");
         assert!(json.contains("\"kind\":\"display\""), "json={json}");
         assert!(json.contains("\"guardCommsMic\":true"), "json={json}");
+        assert!(json.contains("\"linkedVolume\":true"), "json={json}");
         assert!(json.contains("\"profileId\":\"preset:flat\""), "json={json}");
         assert!(json.contains("\"bandsDb\":"), "json={json}");
         assert!(json.contains("\"preampDb\":0.0"), "json={json}");
