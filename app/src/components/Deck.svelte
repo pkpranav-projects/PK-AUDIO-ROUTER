@@ -83,6 +83,9 @@
   <div class="deck-mid">
     {#if cable === 'missing'}
       <div class="missing-title">VB-CABLE is not installed</div>
+      <div class="mid-note">
+        Required free driver (not bundled per VB-Audio license). Run install.bat or VBCABLE_Setup_x64.exe as Admin.
+      </div>
       <button
         type="button"
         class="link-btn"

@@ -105,6 +105,14 @@
           Get VB-CABLE
         </button>
       </div>
+      {#if cable === 'missing'}
+        <p class="body-copy setting-copy">
+          VB-CABLE is donationware by VB-Audio (www.vb-cable.com) and cannot be
+          bundled inside this app per its license. Run <code>install.bat</code>
+          or right-click <code>VBCABLE_Setup_x64.exe</code> &rarr; Run as
+          administrator, then restart Windows if prompted.
+        </p>
+      {/if}
       <div class="row-between">
         <p class="body-copy setting-copy" id="cable-hide-desc">
           Turn off CABLE Input and CABLE Output while Listen Together is off, so

@@ -1,9 +1,14 @@
-<#
+﻿<#
 .SYNOPSIS
     Universal Windows 10/11 setup script for PK AUDIO ROUTER.
-    Checks/installs WebView2 Runtime, guides VB-CABLE installation (separate official installer),
-    installs PK AUDIO ROUTER (local setup exe, GitHub Release, or local build), and ensures a
-    Desktop shortcut exists with default on-demand behavior.
+    Clone the repo and run install.bat to get a ready-to-use app:
+      1. Checks/installs Microsoft Edge WebView2 Runtime if missing.
+      2. Checks VB-CABLE (Active / Disabled / Missing). If missing, locates a local
+         package or fetches the latest unmodified official VB-CABLE zip from VB-Audio
+         and launches its own installer separately as Administrator (per license terms).
+      3. Installs PK AUDIO ROUTER from a local setup exe, the latest GitHub Release
+         (with size & SHA-256 verification), a local portable build, or a source build.
+      4. Ensures a Desktop shortcut exists with default on-demand behavior.
 
 .PARAMETER DryRun
     Detect prerequisites and print what would be done without modifying the system.
@@ -20,18 +25,18 @@ param(
 $ErrorActionPreference = 'Stop'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
-$RepoOwner    = 'pkpranav-projects'
-$RepoName     = 'PK-AUDIO-ROUTER'
-$RepoUrl      = "https://github.com/$RepoOwner/$RepoName"
-$ReleasesUrl  = "$RepoUrl/releases/latest"
-$ReleasesApi  = "https://api.github.com/repos/$RepoOwner/$RepoName/releases/latest"
-$VbCablePage  = 'https://vb-audio.com/Cable/'
-$VbCableZip   = 'https://download.vb-audio.com/Download_CABLE/VBCABLE_Driver_Pack46.zip'
-$WebView2Url  = 'https://go.microsoft.com/fwlink/p/?LinkId=2124703'
-$WebView2Guid = '{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}'
+$RepoOwner       = 'pkpranav-projects'
+$RepoName        = 'PK-AUDIO-ROUTER'
+$RepoUrl         = "https://github.com/$RepoOwner/$RepoName"
+$ReleasesUrl     = "$RepoUrl/releases/latest"
+$ReleasesApi     = "https://api.github.com/repos/$RepoOwner/$RepoName/releases/latest"
+$VbCablePage     = 'https://vb-audio.com/Cable/'
+$VbCableFallback = 'https://download.vb-audio.com/Download_CABLE/VBCABLE_Driver_Pack46.zip'
+$WebView2Url     = 'https://go.microsoft.com/fwlink/p/?LinkId=2124703'
+$WebView2Guid    = '{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}'
 
 $RepoRoot = Split-Path -Parent $PSScriptRoot
-if (-not (Test-Path (Join-Path $RepoRoot 'README.md'))) {
+if (-not (Test-Path -LiteralPath (Join-Path $RepoRoot 'README.md'))) {
     $RepoRoot = (Get-Location).Path
 }
 
@@ -55,14 +60,31 @@ function Get-WebView2Version {
     return $null
 }
 
-function Test-VbCableInstalled {
-    # Check both AudioEndpoint and MEDIA classes so a disabled/hidden VB-CABLE still counts.
-    $media = Get-PnpDevice -Class MEDIA -ErrorAction SilentlyContinue |
-        Where-Object { $_.FriendlyName -match 'VB-Audio Virtual Cable' }
-    if ($media) { return $true }
-    $ep = Get-PnpDevice -Class AudioEndpoint -ErrorAction SilentlyContinue |
-        Where-Object { $_.FriendlyName -match 'CABLE (Input|Output)' }
-    return [bool]$ep
+function Get-VbCableState {
+    # Returns: 'Active', 'Disabled', 'NeedsReboot', or 'Missing'
+    $media = @(Get-PnpDevice -Class MEDIA -ErrorAction SilentlyContinue |
+        Where-Object { $_.FriendlyName -match 'VB-Audio Virtual Cable' })
+    $eps = @(Get-PnpDevice -Class AudioEndpoint -ErrorAction SilentlyContinue |
+        Where-Object { $_.FriendlyName -match 'CABLE (Input|Output)' })
+
+    if ($eps | Where-Object { $_.Status -eq 'OK' }) { return 'Active' }
+    if ($eps.Count -gt 0) { return 'Disabled' }
+    if ($media.Count -gt 0) { return 'NeedsReboot' }
+    return 'Missing'
+}
+
+function Get-LatestVbCableUrl {
+    try {
+        $resp = Invoke-WebRequest -UseBasicParsing -Uri $VbCablePage -TimeoutSec 20
+        $matches = [regex]::Matches($resp.Content, 'https://download\.vb-audio\.com/Download_CABLE/VBCABLE_Driver_Pack(\d+)\.zip')
+        $best = $matches | ForEach-Object {
+            [PSCustomObject]@{ Num = [int]$_.Groups[1].Value; Url = $_.Value }
+        } | Sort-Object Num -Descending | Select-Object -First 1
+        if ($best -and $best.Url) { return $best.Url }
+    } catch {
+        # Fallback cleanly to known official pack URL.
+    }
+    return $VbCableFallback
 }
 
 function Find-InstalledExe {
@@ -77,6 +99,26 @@ function Find-InstalledExe {
         }
     }
     return $null
+}
+
+function Stop-RunningApp {
+    $running = @(Get-Process -Name 'pk-audio-router' -ErrorAction SilentlyContinue)
+    if ($running.Count -eq 0) { return }
+    $exePath = ($running | Select-Object -ExpandProperty Path -ErrorAction SilentlyContinue | Where-Object { $_ } | Select-Object -First 1)
+    if ($exePath -and (Test-Path -LiteralPath $exePath)) {
+        Write-Info 'Stopping running PK AUDIO ROUTER instance cleanly...'
+        try {
+            Start-Process -FilePath $exePath -ArgumentList '--quit' -Wait -ErrorAction SilentlyContinue | Out-Null
+        } catch {
+            # Ignore and verify below.
+        }
+    }
+    $deadline = (Get-Date).AddSeconds(10)
+    while ((Get-Date) -lt $deadline) {
+        if (-not (Get-Process -Name 'pk-audio-router' -ErrorAction SilentlyContinue)) { return }
+        Start-Sleep -Milliseconds 300
+    }
+    Get-Process -Name 'pk-audio-router' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
 }
 
 function Find-LocalInstaller {
@@ -125,6 +167,7 @@ function Download-File([string]$Url, [string]$OutFile) {
     }
     $headers = @{ 'User-Agent' = 'PKAudioRouter-Setup/1.0' }
     Invoke-WebRequest -UseBasicParsing -Uri $Url -OutFile $OutFile -Headers $headers -TimeoutSec 120
+    Unblock-File -LiteralPath $OutFile -ErrorAction SilentlyContinue
 }
 
 function Ensure-DesktopShortcut([string]$TargetExe) {
@@ -197,24 +240,34 @@ if ($wv2) {
 # Step 2: VB-CABLE Virtual Audio Driver (separate official installer)
 # ------------------------------------------------------------------
 Write-Step '[2/4] Checking VB-CABLE virtual audio driver'
-if (Test-VbCableInstalled) {
-    Write-Ok 'VB-CABLE is already installed.'
-    $statusVbCable = 'OK'
+$vbState = Get-VbCableState
+if ($vbState -eq 'Active') {
+    Write-Ok 'VB-CABLE is installed and active.'
+    $statusVbCable = 'OK (Active)'
+} elseif ($vbState -eq 'Disabled') {
+    Write-Ok 'VB-CABLE is installed (currently hidden/disabled; PK AUDIO ROUTER turns it on automatically when needed).'
+    $statusVbCable = 'OK (Hidden when off)'
+} elseif ($vbState -eq 'NeedsReboot') {
+    Write-Warn 'VB-CABLE driver is installed, but audio endpoints are not active yet — restart Windows to finish activation.'
+    $statusVbCable = 'Installed (reboot required)'
+    $needsReboot = $true
 } else {
     Write-Info 'VB-CABLE is donationware by VB-Audio (https://www.vb-cable.com).'
-    Write-Info 'Per VB-Audio license terms, this script launches the unmodified official VB-CABLE installer separately.'
+    Write-Info 'Per VB-Audio license terms, it cannot be bundled inside PK AUDIO ROUTER.'
+    Write-Info 'This step launches the unmodified official VB-CABLE installer separately (requires Admin / UAC).'
     $setupName = if ([Environment]::Is64BitOperatingSystem) { 'VBCABLE_Setup_x64.exe' } else { 'VBCABLE_Setup.exe' }
     $localVb = Find-LocalVbCable
     if ($DryRun) {
         if ($localVb) {
             Write-Info "Would use local VB-CABLE $($localVb.Type): $($localVb.Path)"
         } else {
-            Write-Info "Would download unmodified $VbCableZip and launch $setupName as Administrator."
+            Write-Info "Would download latest official unmodified VB-CABLE package (fallback: $VbCableFallback) and launch $setupName as Admin."
         }
         $statusVbCable = 'Would prompt install'
     } else {
         $vbExe = $null
         $vbTempDir = Join-Path $env:TEMP 'pk-ar-vbcable'
+        $downloadedZip = $null
         try {
             if ($localVb -and $localVb.Type -eq 'exe') {
                 Write-Info "Found extracted VB-CABLE installer: $($localVb.Path)"
@@ -225,27 +278,40 @@ if (Test-VbCableInstalled) {
                     Write-Info "Found local VB-CABLE archive: $($localVb.Path)"
                     $zipPath = $localVb.Path
                 } else {
-                    $zipPath = Join-Path $env:TEMP 'VBCABLE_Driver_Pack46.zip'
-                    Write-Info "Downloading official VB-CABLE package from $VbCableZip ..."
-                    Download-File -Url $VbCableZip -OutFile $zipPath
+                    $vbUrl = Get-LatestVbCableUrl
+                    $zipPath = Join-Path $env:TEMP 'VBCABLE_Driver_Pack.zip'
+                    $downloadedZip = $zipPath
+                    Write-Info "Downloading official VB-CABLE package from $vbUrl ..."
+                    Download-File -Url $vbUrl -OutFile $zipPath
                 }
                 Remove-Item -LiteralPath $vbTempDir -Recurse -Force -ErrorAction SilentlyContinue
                 Expand-Archive -LiteralPath $zipPath -DestinationPath $vbTempDir -Force
+                Get-ChildItem -LiteralPath $vbTempDir -Recurse -File -ErrorAction SilentlyContinue |
+                    Unblock-File -ErrorAction SilentlyContinue
                 $candidate = Join-Path $vbTempDir $setupName
                 if (Test-Path -LiteralPath $candidate) {
                     $vbExe = $candidate
                 }
             }
             if ($vbExe) {
-                Write-Info "Launching $setupName as Administrator. Click 'Install Driver' in the VB-CABLE window."
+                Unblock-File -LiteralPath $vbExe -ErrorAction SilentlyContinue
+                Write-Info "Launching $setupName as Administrator."
+                Write-Info "-> Approve the UAC prompt, click 'Install Driver', and close VB-CABLE Setup when done."
                 Start-Process -FilePath $vbExe -WorkingDirectory (Split-Path -Parent $vbExe) -Verb RunAs -Wait
                 Start-Sleep -Seconds 2
-                if (Test-VbCableInstalled) {
-                    Write-Ok 'VB-CABLE detected. Restart Windows if VB-CABLE prompted you to reboot.'
-                    $statusVbCable = 'Installed (reboot if prompted)'
+                $vbAfter = Get-VbCableState
+                if ($vbAfter -eq 'Active') {
+                    Write-Ok 'VB-CABLE installed and active!'
+                    $statusVbCable = 'Installed (Active)'
+                } elseif ($vbAfter -eq 'Disabled') {
+                    Write-Ok 'VB-CABLE installed.'
+                    $statusVbCable = 'Installed'
+                } elseif ($vbAfter -eq 'NeedsReboot') {
+                    Write-Warn 'VB-CABLE installed — restart Windows to finish activating CABLE Input / CABLE Output.'
+                    $statusVbCable = 'Installed (reboot required)'
                     $needsReboot = $true
                 } else {
-                    Write-Warn 'VB-CABLE was not detected yet. Restart Windows after installing, or run it manually.'
+                    Write-Warn 'VB-CABLE was not detected after setup exited (cancelled or reboot pending).'
                     $statusVbCable = 'Pending / skipped'
                 }
             } else {
@@ -254,8 +320,15 @@ if (Test-VbCableInstalled) {
             }
         } catch {
             Write-Warn "VB-CABLE setup did not complete: $($_.Exception.Message)"
-            Write-Info "You can install VB-CABLE manually anytime from $VbCablePage"
+            Write-Info "Install it anytime from $VbCablePage (extract zip, run $setupName as Admin)."
             $statusVbCable = 'Skipped / manual'
+        } finally {
+            if ($downloadedZip -and (Test-Path -LiteralPath $downloadedZip)) {
+                Remove-Item -LiteralPath $downloadedZip -Force -ErrorAction SilentlyContinue
+            }
+            if (Test-Path -LiteralPath $vbTempDir) {
+                Remove-Item -LiteralPath $vbTempDir -Recurse -Force -ErrorAction SilentlyContinue
+            }
         }
     }
 }
@@ -267,6 +340,7 @@ Write-Step '[3/4] Installing PK AUDIO ROUTER'
 $localInstaller = Find-LocalInstaller
 $localPortable  = Join-Path $RepoRoot 'target\release\pk-audio-router.exe'
 $existingExe    = Find-InstalledExe
+$tauriCargo     = Join-Path $RepoRoot 'app\src-tauri\Cargo.toml'
 
 if ($DryRun) {
     if ($localInstaller) {
@@ -279,17 +353,19 @@ if ($DryRun) {
         Write-Info "Would install portable copy from: $localPortable"
         $statusApp = 'Would copy portable exe'
     } else {
-        Write-Info "Would check latest release at: $ReleasesApi"
+        Write-Info "Would check latest GitHub Release ($ReleasesApi), or build from source if Rust+Node are available."
         $statusApp = 'Would fetch from GitHub'
     }
     $installedExe = $existingExe
 } else {
     $installerToRun = $null
+    $dlDir = Join-Path $env:TEMP 'PKAudioRouter-setup'
+
     if ($localInstaller) {
         Write-Info "Using local installer: $localInstaller"
         $installerToRun = $localInstaller
     } else {
-        Write-Info "Checking GitHub Releases for latest installer ($ReleasesApi)..."
+        Write-Info "Checking GitHub Releases for latest installer..."
         try {
             $rel = Invoke-RestMethod -UseBasicParsing -Uri $ReleasesApi -Headers @{
                 'User-Agent'           = 'PKAudioRouter-Setup/1.0'
@@ -298,7 +374,6 @@ if ($DryRun) {
             } -TimeoutSec 30
             $asset = $rel.assets | Where-Object { $_.name -like '*_x64-setup.exe' } | Select-Object -First 1
             if ($asset) {
-                $dlDir = Join-Path $env:TEMP 'PKAudioRouter-setup'
                 New-Item -ItemType Directory -Force -Path $dlDir | Out-Null
                 $safeName = Split-Path -Leaf $asset.name
                 $dlPath = Join-Path $dlDir $safeName
@@ -317,18 +392,49 @@ if ($DryRun) {
                 }
                 $installerToRun = $dlPath
             } else {
-                Write-Info 'No x64 installer asset found on the latest release yet.'
+                Write-Info 'No x64 installer asset found on the latest release.'
             }
         } catch {
-            Write-Warn "Could not fetch a GitHub release: $($_.Exception.Message)"
+            $httpCode = $null
+            if ($_.Exception.Response -and $_.Exception.Response.StatusCode) {
+                $httpCode = [int]$_.Exception.Response.StatusCode
+            }
+            if ($httpCode -eq 404) {
+                Write-Info 'No published GitHub release yet; checking local build fallback...'
+            } else {
+                Write-Warn "Could not fetch a GitHub release: $($_.Exception.Message)"
+            }
+        }
+    }
+
+    # Source-build fallback if no installer and no prebuilt exe exist yet.
+    if (-not $installerToRun -and -not (Test-Path -LiteralPath $localPortable) -and (Test-Path -LiteralPath $tauriCargo)) {
+        $hasCargo = [bool](Get-Command cargo -ErrorAction SilentlyContinue)
+        $hasNpm   = [bool](Get-Command npm -ErrorAction SilentlyContinue)
+        if ($hasCargo -and $hasNpm) {
+            Write-Info 'No release installer found, but Rust and Node.js are installed. Building from source...'
+            Push-Location (Join-Path $RepoRoot 'app')
+            try {
+                & npm ci
+                if ($LASTEXITCODE -ne 0) { throw 'npm ci failed.' }
+                & npx tauri build --bundles nsis
+                if ($LASTEXITCODE -ne 0) { throw 'tauri build failed.' }
+            } finally {
+                Pop-Location
+            }
+            $installerToRun = Find-LocalInstaller
         }
     }
 
     if ($installerToRun) {
+        Stop-RunningApp
         Write-Info 'Running per-user NSIS installer (no admin required)...'
         $proc = Start-Process -FilePath $installerToRun -ArgumentList '/P' -Wait -PassThru
         if ($proc.ExitCode -ne 0) {
             throw "PK AUDIO ROUTER installer failed with exit code $($proc.ExitCode)."
+        }
+        if (Test-Path -LiteralPath $dlDir) {
+            Remove-Item -LiteralPath $dlDir -Recurse -Force -ErrorAction SilentlyContinue
         }
         $installedExe = Find-InstalledExe
         if ($installedExe) {
@@ -343,6 +449,7 @@ if ($DryRun) {
         $installedExe = $existingExe
         $statusApp = 'OK (existing)'
     } elseif (Test-Path -LiteralPath $localPortable) {
+        Stop-RunningApp
         $destDir = Join-Path $env:LOCALAPPDATA 'Programs\PK AUDIO ROUTER'
         New-Item -ItemType Directory -Force -Path $destDir | Out-Null
         $destExe = Join-Path $destDir 'pk-audio-router.exe'
@@ -351,9 +458,8 @@ if ($DryRun) {
         $installedExe = $destExe
         $statusApp = 'Installed (portable copy)'
     } else {
-        Write-Warn "No published release or local installer was found yet."
-        Write-Info "Check $ReleasesUrl, or build from source with Rust + Node.js:"
-        Write-Info '  cd app && npm ci && npx tauri build'
+        Write-Warn 'No published release, local installer, or build toolchain (Rust + Node.js) was found.'
+        Write-Info "Download a release from $ReleasesUrl, or install Rust + Node.js and rerun install.bat."
         $statusApp = 'Not available yet'
     }
 }
