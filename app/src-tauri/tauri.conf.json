@@ -33,7 +33,7 @@
     "active": true,
     "targets": ["nsis"],
     "publisher": "PK",
-    "homepage": "https://github.com/pkpranav-projects/PK-DUAL-AUDIO",
+    "homepage": "https://github.com/pkpranav-projects/PK-AUDIO-ROUTER",
     "copyright": "Copyright (C) 2026 PK. Based on Audio Router by MaRCoilBRaZ. Licensed under GPL-3.0.",
     "shortDescription": "Play Windows audio on two headphones at once",
     "longDescription": "PK AUDIO ROUTER plays the same Windows audio on several headphones and speakers at once, in sync, with linked volume for both headphones.",

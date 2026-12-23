@@ -2,8 +2,8 @@ import type { DeviceKind } from './types';
 
 export const EXTERNAL_URLS = {
   vbCable: 'https://vb-audio.com/Cable/',
-  github: 'https://github.com/pkpranav-projects/PK-DUAL-AUDIO',
-  releases: 'https://github.com/pkpranav-projects/PK-DUAL-AUDIO/releases/latest',
+  github: 'https://github.com/pkpranav-projects/PK-AUDIO-ROUTER',
+  releases: 'https://github.com/pkpranav-projects/PK-AUDIO-ROUTER/releases/latest',
 } as const;
 
 const JACK_COLORS = ['var(--jack-1)', 'var(--jack-2)', 'var(--jack-3)'] as const;

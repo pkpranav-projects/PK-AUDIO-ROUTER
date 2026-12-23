@@ -10,8 +10,8 @@
       "identifier": "opener:allow-open-url",
       "allow": [
         { "url": "https://vb-audio.com/Cable/" },
-        { "url": "https://github.com/pkpranav-projects/PK-DUAL-AUDIO" },
-        { "url": "https://github.com/pkpranav-projects/PK-DUAL-AUDIO/releases/latest" }
+        { "url": "https://github.com/pkpranav-projects/PK-AUDIO-ROUTER" },
+        { "url": "https://github.com/pkpranav-projects/PK-AUDIO-ROUTER/releases/latest" }
       ]
     }
   ]

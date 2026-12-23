@@ -72,7 +72,7 @@ function buildUpdateScenario(name: UpdateScenarioName): UpdateView {
     view.error =
       "Couldn't check for updates. Check your internet connection, then try again.";
     view.errorDetail =
-      'error sending request for url (https://github.com/pkpranav-projects/PK-DUAL-AUDIO/releases/latest/download/latest.json)';
+      'error sending request for url (https://github.com/pkpranav-projects/PK-AUDIO-ROUTER/releases/latest/download/latest.json)';
   }
   if (name === 'updated') {
     view.currentVersion = '1.0.1';

@@ -28,17 +28,34 @@ under GPL-3.0.
 
 ## Download and install
 
+### Universal Windows Setup (`install.bat`) — easiest
+
+Download and double-click **`install.bat`** (it works on Windows 10 and 11, either inside this repo
+or standalone — standalone copies automatically fetch `scripts/setup.ps1`):
+
+1. Checks and installs **Microsoft Edge WebView2 Runtime** if missing (`winget` or Microsoft's
+   Evergreen Bootstrapper).
+2. Checks **VB-CABLE** (`www.vb-cable.com`, donationware). If missing, it locates a local
+   `VBCABLE_Driver_Pack*.zip` or downloads the unmodified official package and launches VB-Audio's
+   own installer separately (per VB-Audio's license terms, VB-CABLE is not bundled or integrated).
+3. Installs **PK AUDIO ROUTER** from a local `*_x64-setup.exe`, the latest GitHub Release (with
+   size and SHA-256 verification), or a local `target\release\pk-audio-router.exe` fallback.
+4. Creates a **Desktop shortcut** (`PK AUDIO ROUTER.lnk`) with on-demand defaults: Listen Together
+   stays **off** until clicked, **Linked volume** is **on**, and auto-start / `Ctrl+Alt+D` are **off**.
+
+### Manual download
+
 Get the latest version from the
-[Releases page](https://github.com/pkpranav-projects/PK-DUAL-AUDIO/releases/latest):
+[Releases page](https://github.com/pkpranav-projects/PK-AUDIO-ROUTER/releases/latest):
 
 - **`PK-AUDIO-ROUTER_<version>_x64-setup.exe`** (recommended): installs PK AUDIO ROUTER for your
   Windows user, with no administrator rights, and adds it to the Start menu and *Installed apps*.
 - **`PKAudioRouter_<version>_x64-portable.exe`**: a single exe that runs from any folder. It tells
   you when a new version is out but does not update itself.
 
-Requirements: Windows 10 or 11 (64-bit) and [VB-CABLE](https://vb-audio.com/Cable/) (free). The
-installer is not code-signed, so SmartScreen may warn you the first time (**More info → Run
-anyway**).
+Requirements: Windows 10 or 11 (64-bit) and [VB-CABLE](https://www.vb-cable.com) (donationware by
+VB-Audio — all participations are welcome). The installer is not code-signed, so SmartScreen may
+warn you the first time (**More info → Run anyway**).
 
 ### Updates
 

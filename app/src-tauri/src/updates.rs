@@ -24,7 +24,7 @@ use tauri::AppHandle;
 
 /// The latest published release (drafts and pre-releases are not returned).
 const RELEASES_API: &str =
-    "https://api.github.com/repos/pkpranav-projects/PK-DUAL-AUDIO/releases/latest";
+    "https://api.github.com/repos/pkpranav-projects/PK-AUDIO-ROUTER/releases/latest";
 /// Testing only: another URL that answers like [`RELEASES_API`]. Plain `http` is accepted for
 /// loopback addresses only.
 const UPDATE_URL_ENV: &str = "PK_AUDIO_ROUTER_UPDATE_URL";
