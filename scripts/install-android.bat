@@ -146,52 +146,65 @@ set "SHIZUKU_INSTALLED="
 for /f "delims=" %%P in ('"%ADB%" shell pm path %SHIZUKU_PKG% 2^>nul') do set "SHIZUKU_INSTALLED=%%P"
 
 if "%SHIZUKU_INSTALLED%"=="" (
-    echo Downloading official latest Shizuku APK from github.com/RikkaApps/Shizuku...
-    set "SHIZUKU_APK=%TEMP%\pk-shizuku-latest.apk"
-    powershell -NoProfile -ExecutionPolicy Bypass -Command ^
-        "$ErrorActionPreference='Stop';" ^
-        "$rel = Invoke-RestMethod -Uri 'https://api.github.com/repos/RikkaApps/Shizuku/releases/latest' -Headers @{'User-Agent'='PKAudioRouter-Installer'};" ^
-        "$asset = $rel.assets | Where-Object { $_.name -like '*.apk' } | Select-Object -First 1;" ^
-        "if (-not $asset) { throw 'No APK asset found in Shizuku latest release.' };" ^
-        "Write-Host ('  Fetching ' + $asset.name + ' (' + $rel.tag_name + ')');" ^
-        "Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $env:SHIZUKU_APK -UseBasicParsing"
-    if errorlevel 1 (
-        echo [WARN] Could not download Shizuku automatically. Install it manually from https://github.com/RikkaApps/Shizuku/releases/latest
-        exit /b 0
-    )
-    echo Installing Shizuku...
-    "%ADB%" install -r "%SHIZUKU_APK%"
-    set "SHIZUKU_RC=%ERRORLEVEL%"
-    del /f /q "%SHIZUKU_APK%" >nul 2>&1
-    if not "%SHIZUKU_RC%"=="0" (
-        echo [WARN] Shizuku install failed. Install it manually from https://github.com/RikkaApps/Shizuku/releases/latest
-        exit /b 0
-    )
-    echo [OK] Shizuku installed.
+    call :download_and_install_shizuku
 ) else (
     echo [OK] Shizuku is already installed.
 )
 
-call :check_shizuku_start
-if "%HAS_START_SH%"=="0" (
-    echo Opening Shizuku once so it creates its starter script...
-    "%ADB%" shell monkey -p %SHIZUKU_PKG% -c android.intent.category.LAUNCHER 1 >nul 2>&1
-    timeout /t 4 /nobreak >nul
-    call :check_shizuku_start
-)
+set "SHIZUKU_INSTALLED="
+for /f "delims=" %%P in ('"%ADB%" shell pm path %SHIZUKU_PKG% 2^>nul') do set "SHIZUKU_INSTALLED=%%P"
+if "%SHIZUKU_INSTALLED%"=="" exit /b 0
 
+call :check_shizuku_start
 if "%HAS_START_SH%"=="1" (
-    echo Starting Shizuku via ADB...
+    echo Starting Shizuku via ADB ^(start.sh^)...
     "%ADB%" shell sh %SHIZUKU_START%
     if errorlevel 1 (
-        echo [WARN] Shizuku starter exited non-zero. Open Shizuku on your phone to check status.
+        echo [WARN] start.sh exited non-zero. Trying libshizuku.so fallback...
+        call :start_shizuku_lib
     ) else (
         echo [OK] Shizuku started!
     )
 ) else (
-    echo [INFO] Shizuku hasn't created start.sh yet. Open Shizuku once on your phone,
-    echo        then re-run this script ^(or tap Start via Wireless Debugging inside Shizuku^).
+    echo start.sh not found yet; starting Shizuku directly via libshizuku.so...
+    call :start_shizuku_lib
 )
+exit /b 0
+
+:start_shizuku_lib
+"%ADB%" shell "pm_path=$(pm path %SHIZUKU_PKG% | head -n 1); apk_path=${pm_path#package:}; lib=$(ls \"$(dirname \"$apk_path\")\"/lib/*/libshizuku.so 2>/dev/null | head -n 1); if [ -n \"$lib\" ]; then \"$lib\"; else exit 1; fi"
+if errorlevel 1 (
+    echo [INFO] Could not start Shizuku automatically. Open Shizuku on your phone
+    echo        and tap Start via Wireless Debugging.
+) else (
+    echo [OK] Shizuku started!
+)
+exit /b 0
+
+:download_and_install_shizuku
+echo Downloading official latest Shizuku APK from github.com/RikkaApps/Shizuku...
+set "SHIZUKU_APK=%TEMP%\pk-shizuku-latest.apk"
+powershell -NoProfile -ExecutionPolicy Bypass -Command ^
+    "$ErrorActionPreference='Stop';" ^
+    "$rel = Invoke-RestMethod -Uri 'https://api.github.com/repos/RikkaApps/Shizuku/releases/latest' -Headers @{'User-Agent'='PKAudioRouter-Installer'};" ^
+    "$asset = $rel.assets | Where-Object { $_.name -like '*.apk' } | Select-Object -First 1;" ^
+    "if (-not $asset) { throw 'No APK asset found in Shizuku latest release.' };" ^
+    "Write-Host ('  Fetching ' + $asset.name + ' (' + $rel.tag_name + ')');" ^
+    "Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $env:SHIZUKU_APK -UseBasicParsing"
+if errorlevel 1 (
+    del /f /q "%SHIZUKU_APK%" >nul 2>&1
+    echo [WARN] Could not download Shizuku automatically. Install it manually from https://github.com/RikkaApps/Shizuku/releases/latest
+    exit /b 0
+)
+echo Installing Shizuku...
+"%ADB%" install -r "%SHIZUKU_APK%"
+set "SHIZUKU_RC=%ERRORLEVEL%"
+del /f /q "%SHIZUKU_APK%" >nul 2>&1
+if not "%SHIZUKU_RC%"=="0" (
+    echo [WARN] Shizuku install failed. Install it manually from https://github.com/RikkaApps/Shizuku/releases/latest
+    exit /b 0
+)
+echo [OK] Shizuku installed.
 exit /b 0
 
 :check_shizuku_start

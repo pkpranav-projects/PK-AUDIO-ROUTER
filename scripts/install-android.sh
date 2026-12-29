@@ -141,23 +141,22 @@ install_and_start_shizuku() {
 
   local has_start=""
   has_start="$("$ADB" shell "if [ -f ${SHIZUKU_START} ]; then echo YES; fi" 2>/dev/null | tr -d '\r' || true)"
-  if [[ "$has_start" != "YES" ]]; then
-    echo "Opening Shizuku once so it creates its starter script..."
-    "$ADB" shell monkey -p "$SHIZUKU_PKG" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1 || true
-    sleep 4
-    has_start="$("$ADB" shell "if [ -f ${SHIZUKU_START} ]; then echo YES; fi" 2>/dev/null | tr -d '\r' || true)"
-  fi
-
   if [[ "$has_start" == "YES" ]]; then
-    echo "Starting Shizuku via ADB..."
+    echo "Starting Shizuku via ADB (start.sh)..."
     if "$ADB" shell sh "$SHIZUKU_START"; then
       echo "[OK] Shizuku started!"
-    else
-      echo "[WARN] Shizuku starter exited non-zero. Open Shizuku on your phone to check status."
+      return 0
     fi
+    echo "[WARN] start.sh exited non-zero. Trying libshizuku.so fallback..."
   else
-    echo "[INFO] Shizuku hasn't created start.sh yet. Open Shizuku once on your phone,"
-    echo "       then re-run this script (or tap Start via Wireless Debugging inside Shizuku)."
+    echo "start.sh not found yet; starting Shizuku directly via libshizuku.so..."
+  fi
+
+  if "$ADB" shell 'pm_path=$(pm path moe.shizuku.privileged.api | head -n 1); apk_path=${pm_path#package:}; lib=$(ls "$(dirname "$apk_path")"/lib/*/libshizuku.so 2>/dev/null | head -n 1); [ -n "$lib" ] && "$lib"'; then
+    echo "[OK] Shizuku started!"
+  else
+    echo "[INFO] Could not start Shizuku automatically. Open Shizuku on your phone"
+    echo "       and tap Start via Wireless Debugging."
   fi
 }
 
