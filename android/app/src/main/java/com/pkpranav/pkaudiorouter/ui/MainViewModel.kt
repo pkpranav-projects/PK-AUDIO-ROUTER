@@ -5,6 +5,7 @@ import android.content.pm.PackageManager
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.pkpranav.pkaudiorouter.audio.AppMode
 import com.pkpranav.pkaudiorouter.audio.AudioDeviceScanner
 import com.pkpranav.pkaudiorouter.audio.CapabilityChecker
 import com.pkpranav.pkaudiorouter.audio.DeviceCapabilities
@@ -34,6 +35,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 data class MainUiState(
+    val modeLoaded: Boolean = false,
+    val appMode: AppMode = AppMode.UNSET,
     val hasBluetoothPermission: Boolean = false,
     val outputs: List<OutputDevice> = emptyList(),
     val selectedKeys: Set<String> = emptySet(),
@@ -73,8 +76,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         refreshPermission()
 
         viewModelScope.launch {
+            val savedMode = runCatching { prefs.selectedMode.first() }.getOrDefault(AppMode.UNSET)
             val savedKeys = runCatching { prefs.lastSelectedKeys.first() }.getOrDefault(emptySet())
-            _uiState.update { it.copy(selectedKeys = savedKeys) }
+            _uiState.update {
+                it.copy(
+                    modeLoaded = true,
+                    appMode = savedMode,
+                    selectedKeys = savedKeys,
+                )
+            }
 
             combine(
                 scanner.observeOutputs(),
@@ -142,6 +152,29 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         ) == PackageManager.PERMISSION_GRANTED
         _uiState.update { it.copy(hasBluetoothPermission = granted) }
         shizukuController.refresh()
+    }
+
+    fun chooseMode(mode: AppMode) {
+        _uiState.update {
+            it.copy(
+                modeLoaded = true,
+                appMode = mode,
+                bannerMessage = null,
+                bannerIsError = false,
+            )
+        }
+        viewModelScope.launch {
+            runCatching { prefs.saveMode(mode) }
+        }
+        refreshPermission()
+    }
+
+    fun switchMode() {
+        _uiState.update { it.copy(appMode = AppMode.UNSET, bannerMessage = null, bannerIsError = false) }
+        viewModelScope.launch {
+            runCatching { prefs.saveMode(AppMode.UNSET) }
+        }
+        refreshPermission()
     }
 
     fun refresh() {

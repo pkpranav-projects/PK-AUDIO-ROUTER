@@ -1,6 +1,7 @@
 package com.pkpranav.pkaudiorouter
 
 import android.Manifest
+import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -11,7 +12,9 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.pkpranav.pkaudiorouter.audio.AppMode
 import com.pkpranav.pkaudiorouter.ui.HomeScreen
 import com.pkpranav.pkaudiorouter.ui.MainViewModel
 import com.pkpranav.pkaudiorouter.ui.PkAudioRouterTheme
@@ -35,14 +38,23 @@ class MainActivity : ComponentActivity() {
                     contract = ActivityResultContracts.RequestPermission(),
                 ) {}
 
-                LaunchedEffect(Unit) {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                LaunchedEffect(uiState.appMode) {
+                    if (
+                        uiState.appMode == AppMode.SHIZUKU &&
+                        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                        ContextCompat.checkSelfPermission(
+                            this@MainActivity,
+                            Manifest.permission.POST_NOTIFICATIONS,
+                        ) != PackageManager.PERMISSION_GRANTED
+                    ) {
                         notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                     }
                 }
 
                 HomeScreen(
                     state = uiState,
+                    onChooseMode = viewModel::chooseMode,
+                    onSwitchMode = viewModel::switchMode,
                     onRequestBluetoothPermission = {
                         btPermissionLauncher.launch(Manifest.permission.BLUETOOTH_CONNECT)
                     },

@@ -1,5 +1,15 @@
 package com.pkpranav.pkaudiorouter.audio
 
+enum class AppMode(val key: String) {
+    UNSET("unset"),
+    NORMAL("normal"),
+    SHIZUKU("shizuku");
+
+    companion object {
+        fun fromKey(key: String?): AppMode = entries.firstOrNull { it.key == key } ?: UNSET
+    }
+}
+
 enum class OutputCategory(val label: String) {
     BLUETOOTH_A2DP("Bluetooth"),
     BLUETOOTH_LE_AUDIO("LE Audio"),

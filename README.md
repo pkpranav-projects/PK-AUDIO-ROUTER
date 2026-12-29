@@ -113,14 +113,16 @@ chmod +x install.sh
 
 ### Option 3 — Android (Kotlin + Jetpack Compose, Offline)
 
-PK AUDIO ROUTER for Android (`android/`, package `com.pkpranav.pkaudiorouter`, **no `INTERNET` permission**) honestly supports what Android allows:
-- **Tier 1 (Zero-Hack)**: capability detector (LE Audio / Auracast source flags, simultaneous BT sinks), one-tap `MediaRouter2.showSystemOutputSwitcher()` (API 34+) for Samsung Dual Audio / Pixel Audio Sharing, and Bluetooth Settings fallback.
-- **Tier 2 (Shizuku, No Root, Android 12+)**: dynamically resolves `USAGE_MEDIA` strategy ID and calls `IAudioService.setPreferredDevicesForStrategy()` via Shizuku (`shell` UID `2000`) to route through AudioFlinger's `DuplicatingThread`, with an on-demand foreground watcher (`Stop` action + auto-restore on disconnect) and `STREAM_MUSIC` volume sync + AVRCP Absolute Volume mismatch detection.
+PK AUDIO ROUTER for Android (`android/`, package `com.pkpranav.pkaudiorouter`, **no `INTERNET` permission**) opens with a 2-option chooser (**1. Normal Way** first, **2. Shizuku Way** second — switch anytime):
+- **Normal Way (Zero-Hack)**: capability detector (LE Audio / Auracast source flags, simultaneous BT sinks), one-tap `MediaRouter2.showSystemOutputSwitcher()` (API 34+) for Samsung Dual Audio / Pixel Audio Sharing, and Bluetooth Settings fallback.
+- **Shizuku Way (No Root, Android 12+)**: dynamically resolves `USAGE_MEDIA` strategy ID and calls `IAudioService.setPreferredDevicesForStrategy()` via Shizuku (`shell` UID `2000`) to route through AudioFlinger's `DuplicatingThread`, auto-selects 2 connected Bluetooth devices for one-tap **Connect 2 Devices**, with an on-demand foreground watcher (`Stop` action + auto-restore on disconnect) and `STREAM_MUSIC` volume sync + AVRCP Absolute Volume mismatch detection.
 - **No false promises**: `DuplicatingThread` has no per-device delay slider (BT lags USB/wired by ~150–300 ms), and single-A2DP phones require LE Audio/Auracast earbuds, OEM Dual Audio, or a hardware dual-BT transmitter for 2× wireless headphones.
 
 ```powershell
 # Windows (phone plugged in with USB Debugging)
+# Pre-grants Bluetooth/notification permissions and optionally installs + starts Shizuku
 scripts\install-android.bat
+scripts\install-android.bat --with-shizuku
 
 # Or build directly from source
 cd android

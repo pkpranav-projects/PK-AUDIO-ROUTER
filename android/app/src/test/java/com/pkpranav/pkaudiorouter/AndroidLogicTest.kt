@@ -1,5 +1,6 @@
 package com.pkpranav.pkaudiorouter
 
+import com.pkpranav.pkaudiorouter.audio.AppMode
 import com.pkpranav.pkaudiorouter.audio.CapabilityChecker
 import com.pkpranav.pkaudiorouter.audio.DeviceCapabilities
 import com.pkpranav.pkaudiorouter.audio.OutputCategory
@@ -111,5 +112,13 @@ class AndroidLogicTest {
         assertTrue(report.contains("XX:XX:XX:11:22:33"))
         assertFalse(report.contains("AA:BB:CC:11:22:33"))
         assertTrue(report.contains("Resolved USAGE_MEDIA strategy ID: 1"))
+    }
+
+    @Test
+    fun app_mode_parses_persisted_keys_safely() {
+        assertEquals(AppMode.UNSET, AppMode.fromKey(null))
+        assertEquals(AppMode.UNSET, AppMode.fromKey("unknown"))
+        assertEquals(AppMode.NORMAL, AppMode.fromKey("normal"))
+        assertEquals(AppMode.SHIZUKU, AppMode.fromKey("shizuku"))
     }
 }
