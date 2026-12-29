@@ -3,9 +3,9 @@
 # PK AUDIO ROUTER: Synchronized Multi-Device Bluetooth Audio Routing
 
 <p>
-  <img src="https://img.shields.io/badge/PLATFORM-WINDOWS%20%7C%20LINUX-F5B700?style=for-the-badge" alt="Platform: Windows | Linux" />
-  <img src="https://img.shields.io/badge/ENGINE-RUST%20%7C%20WASAPI%20%2F%20PIPEWIRE-B8C4D4?style=for-the-badge&logo=rust&logoColor=white" alt="Engine: Rust | WASAPI / PipeWire" />
-  <img src="https://img.shields.io/badge/GUI-TAURI%202%20%2B%20SVELTE%205-2D7FB8?style=for-the-badge&logo=tauri&logoColor=white" alt="GUI: Tauri 2 + Svelte 5" />
+  <img src="https://img.shields.io/badge/PLATFORM-WINDOWS%20%7C%20LINUX%20%7C%20ANDROID-F5B700?style=for-the-badge" alt="Platform: Windows | Linux | Android" />
+  <img src="https://img.shields.io/badge/ENGINE-RUST%20%7C%20KOTLIN-B8C4D4?style=for-the-badge&logo=rust&logoColor=white" alt="Engine: Rust | Kotlin" />
+  <img src="https://img.shields.io/badge/GUI-TAURI%202%20%7C%20COMPOSE-2D7FB8?style=for-the-badge&logo=tauri&logoColor=white" alt="GUI: Tauri 2 | Compose" />
 </p>
 <p>
   <img src="https://img.shields.io/badge/DOMAIN-MULTI--OUTPUT%20AUDIO-D63B3B?style=for-the-badge" alt="Domain: Multi-Output Audio" />
@@ -60,6 +60,8 @@ flowchart LR
 | `app/src` | Svelte 5 UI (Deck, Devices, Sound/EQ, Profiles, Settings, Update dialogs) |
 | `install.bat` & `scripts/setup.ps1` | Universal Windows 10/11 setup launcher and prerequisite automation |
 | `install.sh` | Universal Linux setup launcher (apt/dnf/pacman/zypper/apk, PipeWire/PulseAudio, Desktop shortcut) |
+| `android/` | Native Android Kotlin + Jetpack Compose app (`com.pkpranav.pkaudiorouter`, zero `INTERNET` permission, Tier 1 native/Auracast switcher + Tier 2 Shizuku combined routing) |
+| `scripts/install-android.bat` / `.sh` | One-click ADB Phase 0 hardware probe & APK installer helpers |
 
 ---
 
@@ -109,7 +111,23 @@ chmod +x install.sh
 3. Downloads the latest Linux release asset (`.AppImage` / binary with SHA-256 verification) or builds from source cleanly (`--build` forces a local source build).
 4. Installs the app icon, App Menu entry (`~/.local/share/applications/pk-audio-router.desktop`), and clickable Desktop shortcut (`~/Desktop/PK AUDIO ROUTER.desktop`, marked trusted on GNOME).
 
-### Option 3 — Manual Download
+### Option 3 — Android (Kotlin + Jetpack Compose, Offline)
+
+PK AUDIO ROUTER for Android (`android/`, package `com.pkpranav.pkaudiorouter`, **no `INTERNET` permission**) honestly supports what Android allows:
+- **Tier 1 (Zero-Hack)**: capability detector (LE Audio / Auracast source flags, simultaneous BT sinks), one-tap `MediaRouter2.showSystemOutputSwitcher()` (API 34+) for Samsung Dual Audio / Pixel Audio Sharing, and Bluetooth Settings fallback.
+- **Tier 2 (Shizuku, No Root, Android 12+)**: dynamically resolves `USAGE_MEDIA` strategy ID and calls `IAudioService.setPreferredDevicesForStrategy()` via Shizuku (`shell` UID `2000`) to route through AudioFlinger's `DuplicatingThread`, with an on-demand foreground watcher (`Stop` action + auto-restore on disconnect) and `STREAM_MUSIC` volume sync + AVRCP Absolute Volume mismatch detection.
+- **No false promises**: `DuplicatingThread` has no per-device delay slider (BT lags USB/wired by ~150–300 ms), and single-A2DP phones require LE Audio/Auracast earbuds, OEM Dual Audio, or a hardware dual-BT transmitter for 2× wireless headphones.
+
+```powershell
+# Windows (phone plugged in with USB Debugging)
+scripts\install-android.bat
+
+# Or build directly from source
+cd android
+.\gradlew.bat testDebugUnitTest assembleDebug
+```
+
+### Option 4 — Manual Download
 
 Grab the latest binaries from [**Releases (`v1.0.0`)**](https://github.com/pkpranav-projects/PK-AUDIO-ROUTER/releases/latest):
 
@@ -251,4 +269,5 @@ Licensed under the **GNU General Public License v3.0** — see [LICENSE](LICENSE
 
 - Forked from [Audio Router](https://github.com/MaRCoilBRaZ/AudioRouter) by **MaRCoilBRaZ** (GPL-3.0).
 - `IPolicyConfig` vtable layout adapted from [com-policy-config](https://github.com/sidit77/com-policy-config) (MIT).
-- Virtual audio routing uses [VB-CABLE](https://www.vb-cable.com) by **VB-Audio / Vincent Burel** (donationware — all participations are welcome; not bundled in this repository).
+- Virtual audio routing on Windows uses [VB-CABLE](https://www.vb-cable.com) by **VB-Audio / Vincent Burel** (donationware — all participations are welcome; not bundled in this repository).
+- Android combined-routing architecture inspired by [xTudoS/dual-audio](https://github.com/xTudoS/dual-audio) (GPL-3.0), [CocoCopi/dualaudio](https://github.com/CocoCopi/dualaudio) (GPL-3.0), and [Shizuku](https://github.com/RikkaApps/Shizuku).
