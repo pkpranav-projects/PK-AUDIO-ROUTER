@@ -1,18 +1,77 @@
 package com.pkpranav.pkaudiorouter.audio
 
+import android.annotation.SuppressLint
+import android.bluetooth.BluetoothManager
+import android.bluetooth.BluetoothProfile
 import android.content.Context
+import android.content.pm.PackageManager
 import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import androidx.core.content.ContextCompat
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlin.coroutines.resume
 
-class AudioDeviceScanner(context: Context) {
+class AudioDeviceScanner(private val context: Context) {
     private val audioManager = context.getSystemService(AudioManager::class.java)
+    private val bluetoothManager = context.getSystemService(BluetoothManager::class.java)
+
+    /**
+     * Queries connected classic A2DP devices straight from BluetoothA2dp profile proxy.
+     * On many phones (including Motorola Android 16), multiple A2DP devices can show as
+     * Connected here while AudioPolicyManager only exposes 1 active device to AudioManager.
+     */
+    @SuppressLint("MissingPermission")
+    suspend fun connectedBluetoothA2dpNames(): List<String> {
+        val granted = ContextCompat.checkSelfPermission(
+            context,
+            android.Manifest.permission.BLUETOOTH_CONNECT,
+        ) == PackageManager.PERMISSION_GRANTED
+        if (!granted) return emptyList()
+        val adapter = bluetoothManager?.adapter ?: return emptyList()
+        if (!adapter.isEnabled) return emptyList()
+
+        return suspendCancellableCoroutine { cont ->
+            var resumed = false
+            val ok = runCatching {
+                adapter.getProfileProxy(
+                    context,
+                    object : BluetoothProfile.ServiceListener {
+                        override fun onServiceConnected(profile: Int, proxy: BluetoothProfile) {
+                            val names = runCatching {
+                                proxy.connectedDevices
+                                    .mapNotNull { dev -> dev.name?.trim()?.takeIf { it.isNotEmpty() } }
+                                    .distinct()
+                            }.getOrDefault(emptyList())
+                            runCatching { adapter.closeProfileProxy(profile, proxy) }
+                            if (!resumed && cont.isActive) {
+                                resumed = true
+                                cont.resume(names)
+                            }
+                        }
+
+                        override fun onServiceDisconnected(profile: Int) {
+                            if (!resumed && cont.isActive) {
+                                resumed = true
+                                cont.resume(emptyList())
+                            }
+                        }
+                    },
+                    BluetoothProfile.A2DP,
+                )
+            }.getOrDefault(false)
+            if (!ok && !resumed && cont.isActive) {
+                resumed = true
+                cont.resume(emptyList())
+            }
+        }
+    }
 
     fun currentOutputs(): List<OutputDevice> {
         val raw = audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)

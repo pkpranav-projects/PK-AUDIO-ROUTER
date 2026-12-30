@@ -39,6 +39,7 @@ data class MainUiState(
     val appMode: AppMode = AppMode.UNSET,
     val hasBluetoothPermission: Boolean = false,
     val outputs: List<OutputDevice> = emptyList(),
+    val btA2dpConnectedNames: List<String> = emptyList(),
     val selectedKeys: Set<String> = emptySet(),
     val capabilities: DeviceCapabilities? = null,
     val shizukuStatus: ShizukuStatus = ShizukuStatus.NOT_INSTALLED,
@@ -54,6 +55,13 @@ data class MainUiState(
 ) {
     val selectedDevices: List<OutputDevice>
         get() = outputs.filter { it.key in selectedKeys }
+
+    val audioBluetoothCount: Int
+        get() = outputs.count { it.isBluetooth }
+
+    /** True when Bluetooth shows 2+ A2DP headsets connected, yet Android exposes only 1 to audio. */
+    val hasStandbyDualA2dpLimit: Boolean
+        get() = btA2dpConnectedNames.size >= 2 && audioBluetoothCount < 2
 
     val canToggleListenTogether: Boolean
         get() = !isBusy && (isActive || (shizukuStatus == ShizukuStatus.READY && selectedDevices.size >= 2))
@@ -94,8 +102,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             ) { outputs, shizuku, vol, watcher ->
                 Quadruple(outputs, shizuku, vol, watcher)
             }.collect { (outputs, shizuku, vol, watcher) ->
+                val btA2dpNames = withContext(Dispatchers.IO) {
+                    scanner.connectedBluetoothA2dpNames()
+                }
                 val enriched = if (shizuku == ShizukuStatus.READY) {
                     withContext(Dispatchers.IO) {
+                        AudioServiceBridge.ensureUserService(appContext)
                         outputs.map { dev ->
                             dev.copy(volumeBehavior = AudioServiceBridge.queryVolumeBehavior(dev))
                         }
@@ -105,8 +117,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
 
                 val caps = CapabilityChecker.evaluate(appContext, enriched, shizuku)
-                val strategy = _uiState.value.strategyId
-                    ?: StrategyResolver.resolveMediaStrategyId().getOrNull()
+                val strategy = _uiState.value.strategyId ?: if (shizuku == ShizukuStatus.READY) {
+                    withContext(Dispatchers.IO) {
+                        AudioServiceBridge.resolveMediaStrategyId(appContext).getOrNull()
+                    }
+                } else {
+                    StrategyResolver.resolveMediaStrategyId().getOrNull()
+                }
 
                 val updatedSelection = SelectionRules.autoSelectPair(
                     current = _uiState.value.selectedKeys,
@@ -125,6 +142,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     }
                     current.copy(
                         outputs = enriched,
+                        btA2dpConnectedNames = btA2dpNames,
                         selectedKeys = updatedSelection,
                         capabilities = caps,
                         shizukuStatus = shizuku,
@@ -142,6 +160,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     override fun onCleared() {
         toneJob?.cancel()
         shizukuController.stopListening()
+        if (!_uiState.value.isActive) {
+            AudioServiceBridge.unbindUserService()
+        }
         super.onCleared()
     }
 
@@ -179,8 +200,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun refresh() {
         refreshPermission()
-        val strategy = StrategyResolver.resolveMediaStrategyId().getOrNull()
-        _uiState.update { it.copy(strategyId = strategy, bannerMessage = null, bannerIsError = false) }
+        viewModelScope.launch {
+            val btA2dpNames = withContext(Dispatchers.IO) { scanner.connectedBluetoothA2dpNames() }
+            val strategy = withContext(Dispatchers.IO) {
+                AudioServiceBridge.resolveMediaStrategyId(appContext).getOrNull()
+            }
+            _uiState.update {
+                it.copy(
+                    btA2dpConnectedNames = btA2dpNames,
+                    strategyId = strategy,
+                    bannerMessage = null,
+                    bannerIsError = false,
+                )
+            }
+        }
     }
 
     fun toggleDeviceSelection(key: String) {
@@ -214,19 +247,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
         viewModelScope.launch {
             _uiState.update { it.copy(isBusy = true, bannerMessage = null, bannerIsError = false) }
-            val strategyId = state.strategyId ?: StrategyResolver.resolveMediaStrategyId().getOrElse { err ->
+            val strategyId = state.strategyId ?: withContext(Dispatchers.IO) {
+                AudioServiceBridge.resolveMediaStrategyId(appContext)
+            }.getOrElse { err ->
+                val root = StrategyResolver.unwrap(err)
                 _uiState.update {
                     it.copy(
                         isBusy = false,
-                        bannerMessage = "Could not resolve USAGE_MEDIA strategy: ${err.message}",
+                        bannerMessage = "Could not resolve USAGE_MEDIA strategy: ${root.javaClass.simpleName}: ${root.message.orEmpty()}",
                         bannerIsError = true,
-                        lastError = err.message,
+                        lastError = "${root.javaClass.simpleName}: ${root.message.orEmpty()}",
                     )
                 }
                 return@launch
             }
             val result = withContext(Dispatchers.IO) {
-                AudioServiceBridge.applyCombinedOutputs(strategyId, selected)
+                AudioServiceBridge.applyCombinedOutputs(appContext, strategyId, selected)
             }
             when (result) {
                 is RoutingResult.Success -> {

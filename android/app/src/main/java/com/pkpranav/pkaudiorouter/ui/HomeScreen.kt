@@ -368,6 +368,10 @@ private fun NormalModeContent(
         BluetoothPermissionCard(onRequestBluetoothPermission)
     }
 
+    if (state.hasStandbyDualA2dpLimit) {
+        StandbyDualA2dpWarningCard(state)
+    }
+
     val caps = state.capabilities
     val primaryLabel = if (caps?.hasSystemOutputSwitcher == true) {
         "Open Audio Output Switcher"
@@ -510,6 +514,10 @@ private fun ShizukuModeContent(
 
     if (!state.hasBluetoothPermission) {
         BluetoothPermissionCard(onRequestBluetoothPermission)
+    }
+
+    if (state.hasStandbyDualA2dpLimit) {
+        StandbyDualA2dpWarningCard(state)
     }
 
     // One-tap main action card
@@ -759,6 +767,32 @@ private fun StatusBanner(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun StandbyDualA2dpWarningCard(state: MainUiState) {
+    val activeBt = state.outputs.filter { it.isBluetooth }.joinToString(", ") { it.displayName }
+        .ifBlank { "none" }
+    PkCard(title = "PHONE DUAL-A2DP LIMIT DETECTED", accent = PkColors.Error) {
+        Text(
+            text = "${state.btA2dpConnectedNames.size} Bluetooth headsets are connected (${state.btA2dpConnectedNames.joinToString(", ")}), but Android only exposes 1 to audio ($activeBt).",
+            color = PkColors.Ink,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Medium,
+        )
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = "This phone keeps the second classic Bluetooth headset on standby for fast switching and does not stream to 2 classic A2DP headsets at once (even with Shizuku).",
+            color = PkColors.Silver,
+            fontSize = 12.sp,
+        )
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = "What works right now: Bluetooth + Phone Speaker, Bluetooth + USB-C/wired headphones, a dual-BT USB-C transmitter dongle, or PK AUDIO ROUTER on Windows/Linux.",
+            color = PkColors.Muted,
+            fontSize = 12.sp,
+        )
     }
 }
 

@@ -9,6 +9,7 @@ import com.pkpranav.pkaudiorouter.audio.RoutingTier
 import com.pkpranav.pkaudiorouter.audio.ShizukuStatus
 import com.pkpranav.pkaudiorouter.audio.VolumeBehavior
 import com.pkpranav.pkaudiorouter.routing.SelectionRules
+import com.pkpranav.pkaudiorouter.routing.StrategyResolver
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -120,5 +121,18 @@ class AndroidLogicTest {
         assertEquals(AppMode.UNSET, AppMode.fromKey("unknown"))
         assertEquals(AppMode.NORMAL, AppMode.fromKey("normal"))
         assertEquals(AppMode.SHIZUKU, AppMode.fromKey("shizuku"))
+    }
+
+    @Test
+    fun dumpsys_strategy_parser_finds_media_strategy_id() {
+        val sample = """
+            Product Strategies dump:
+              -STRATEGY_PHONE (id: 0)
+              -STRATEGY_SONIFICATION (id: 1)
+              -STRATEGY_MEDIA (id: 5)
+              -STRATEGY_DTMF (id: 6)
+        """.trimIndent()
+        assertEquals(5, StrategyResolver.parseDumpsysMediaStrategyId(sample))
+        assertEquals(null, StrategyResolver.parseDumpsysMediaStrategyId("no media here"))
     }
 }
